@@ -5,6 +5,8 @@ All notable changes to `nvl/translatable` are documented here.
 
 ## [Unreleased]
 
+## [7.5.1] - 2026-12-07
+
 ### Changed
 
 - `RelatedTranslationDefinition` now defaults `$deletedRowPolicy` to `RelatedTranslationDeletedRowPolicy::Restore` instead of `Reject` so soft-deleting a related translation row does not permanently block recreating that locale; consumers requiring strict blocking or historical rows can still declare `Reject` or `KeepHistory` explicitly.
@@ -18,6 +20,12 @@ All notable changes to `nvl/translatable` are documented here.
 ### Documentation
 
 - Documented the active source-connection transaction requirement (`$owner->getConnection()->transaction(...)`) for direct `RelatedTranslationStore` and `SelfTranslationStore` mutations (`upsert()`, `delete()`, `deleteExcept()`), the default `Restore` deleted-row policy, and the `TranslationResourceAuthorizer` requirement for `nvl:translatable:gather` across `README.md`, PHPDocs, and Boost skills/guidelines.
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- Wave 4 correctness, security, and skill fixes across 8 packages
+<!-- NVL GENERATED CHANGES END -->
 
 ## [7.5.0] - 2026-11-17
 
