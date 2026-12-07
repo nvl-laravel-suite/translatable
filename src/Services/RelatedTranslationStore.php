@@ -35,6 +35,9 @@ final readonly class RelatedTranslationStore
     /**
      * Create or update one related translation row using a race-safe unique-key lookup.
      *
+     * Callers must already hold an active transaction on `$owner->getConnection()`;
+     * otherwise `OwnershipViolation` is thrown. `TranslationWriter` opens that transaction automatically.
+     *
      * @param  array<string, mixed>  $attributes
      */
     public function upsert(
@@ -69,6 +72,9 @@ final readonly class RelatedTranslationStore
     /**
      * Delete every related translation row outside the supplied locale set.
      *
+     * Callers must already hold an active transaction on `$owner->getConnection()`.
+     * Every locale in `$locales` is normalized and validated against the definition.
+     *
      * @param  list<string>  $locales
      */
     public function deleteExcept(
@@ -78,6 +84,7 @@ final readonly class RelatedTranslationStore
     ): void {
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
+        $locales = array_values(array_unique(array_map($definition->assertLocale(...), $locales)));
         $query = $this->constrainOwnership(
             $canonicalOwner->translations(),
             $this->ownerIdentity($canonicalOwner, $definition),
@@ -93,6 +100,9 @@ final readonly class RelatedTranslationStore
 
     /**
      * Delete one exact related translation row.
+     *
+     * Callers must already hold an active transaction on `$owner->getConnection()`.
+     * The locale is normalized and validated against the definition.
      */
     public function delete(
         Model&TranslatableModel $owner,
@@ -101,6 +111,7 @@ final readonly class RelatedTranslationStore
     ): bool {
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
+        $locale = $definition->assertLocale($locale);
         $query = $this->constrainOwnership(
             $canonicalOwner->translations(),
             $this->ownerIdentity($canonicalOwner, $definition),
@@ -371,21 +382,8 @@ final readonly class RelatedTranslationStore
         if ($deleted->isNotEmpty() && $policy === RelatedTranslationDeletedRowPolicy::Reject) {
             throw new TranslatableException('A soft-deleted translation row blocks this owner and locale.');
         }
-        if ($policy === RelatedTranslationDeletedRowPolicy::Restore) {
-            if ($deleted->count() > 1) {
-                throw new TranslatableException('Several soft-deleted translation rows match the same owner and locale.');
-            }
-            $translation = $deleted->first();
-            if ($translation instanceof Model && method_exists($translation, 'restore')) {
-                foreach ($values as $field => $value) {
-                    $translation->setAttribute($field, $value);
-                }
-                if ($translation->restore() !== true) {
-                    throw new TranslatableException('Restoring the soft-deleted translation row was interrupted.');
-                }
-
-                return $translation;
-            }
+        if ($deleted->isNotEmpty() && $policy === RelatedTranslationDeletedRowPolicy::Restore) {
+            return $this->restoreDeletedRow($deleted, $values);
         }
 
         try {
@@ -410,12 +408,47 @@ final readonly class RelatedTranslationStore
             $lookup = clone $relation;
             $lookup->getQuery()->useWritePdo();
             $translation = $this->find($lookup, $identity);
-            if ($translation === null && $this->deletedRows($lookup, $identity)->isNotEmpty()) {
-                throw new TranslatableException('A soft-deleted translation row blocks this owner and locale.', previous: $exception);
+            if ($translation === null) {
+                $deleted = $this->deletedRows($lookup, $identity);
+                if ($deleted->isNotEmpty()) {
+                    if ($policy === RelatedTranslationDeletedRowPolicy::Restore) {
+                        return $this->restoreDeletedRow($deleted, $values);
+                    }
+
+                    throw new TranslatableException('A soft-deleted translation row blocks this owner and locale.', previous: $exception);
+                }
             }
 
             return $translation ?? throw $exception;
         }
+    }
+
+    /**
+     * Restore one soft-deleted translation row with the supplied field values.
+     *
+     * @param  Collection<int, Model>  $deleted
+     * @param  array<string, mixed>  $values
+     */
+    private function restoreDeletedRow(Collection $deleted, array $values): Model
+    {
+        if ($deleted->count() > 1) {
+            throw new TranslatableException('Several soft-deleted translation rows match the same owner and locale.');
+        }
+
+        $translation = $deleted->first();
+        if (! $translation instanceof Model || ! method_exists($translation, 'restore')) {
+            throw new TranslatableException('Restoring the soft-deleted translation row was interrupted.');
+        }
+
+        foreach ($values as $field => $value) {
+            $translation->setAttribute($field, $value);
+        }
+
+        if ($translation->restore() !== true) {
+            throw new TranslatableException('Restoring the soft-deleted translation row was interrupted.');
+        }
+
+        return $translation;
     }
 
     /**

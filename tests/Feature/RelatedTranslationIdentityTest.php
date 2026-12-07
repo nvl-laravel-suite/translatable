@@ -11,13 +11,17 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Nvl\Support\Enums\SystemActor;
+use Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy;
+use Nvl\Translatable\Enums\TranslationSyncMode;
 use Nvl\Translatable\Events\TranslationResourceSynced;
 use Nvl\Translatable\Exceptions\TranslatableException;
+use Nvl\Translatable\RelatedTranslationDefinition;
 use Nvl\Translatable\Services\RelatedTranslationStore;
 use Nvl\Translatable\Services\TranslationDoctor;
 use Nvl\Translatable\Services\TranslationResourceRegistry;
 use Nvl\Translatable\Services\TranslationResourceVersioner;
 use Nvl\Translatable\Services\TranslationWriter;
+use Nvl\Translatable\Tests\Support\DefaultSoftDeletingRelatedOwner;
 use Nvl\Translatable\Tests\Support\RelatedIdentitySchema;
 use Nvl\Translatable\Tests\Support\SoftDeletingRelatedOwner;
 use Nvl\Translatable\Tests\Support\SoftDeletingRelatedTranslation;
@@ -170,4 +174,73 @@ it('reports a complete unique index left enforcing but invalid by a failed concu
         ->and(implode("\n", app(TranslationDoctor::class)->inspect()->errors))->toContain('keeps the complete unique index [history_complete]')
         ->and(fn () => DB::transaction(fn () => $store->upsert($this->owner, $definition, 'bg', ['name' => 'Recreated'])))
         ->toThrow(TranslatableException::class, 'A soft-deleted translation row blocks');
+});
+
+it('defaults related translation definitions to Restore so soft-deleted locales can be reused', function (): void {
+    $definition = new RelatedTranslationDefinition(
+        translationModel: SoftDeletingRelatedTranslation::class,
+        foreignKey: 'related_identity_owner_id',
+        fields: ['name', 'description'],
+    );
+
+    expect($definition->deletedRowPolicy)->toBe(RelatedTranslationDeletedRowPolicy::Restore);
+
+    RelatedIdentitySchema::drop(Schema::getFacadeRoot());
+    RelatedIdentitySchema::create(Schema::getFacadeRoot(), uniqueIndex: true);
+
+    $owner = DefaultSoftDeletingRelatedOwner::query()->create(['slug' => 'default-restore']);
+    app(TranslationResourceRegistry::class)->register(
+        'tests.default-soft-related',
+        DefaultSoftDeletingRelatedOwner::class,
+        'Default soft-deleting related models',
+    );
+    $writer = app(TranslationWriter::class);
+    $versioner = app(TranslationResourceVersioner::class);
+
+    $writer->sync($owner, [
+        'en' => ['name' => 'English'],
+        'bg' => ['name' => 'Old Bulgarian', 'description' => 'Retained'],
+    ], SystemActor::Background, $versioner->version($owner));
+    $initialBulgarian = SoftDeletingRelatedTranslation::query()->where('locale', 'bg')->sole();
+
+    expect($writer->deleteLocale($owner, 'bg', SystemActor::Background, $versioner->version($owner)))->toBeTrue()
+        ->and($owner->getAvailableLocales())->toBe(['en'])
+        ->and(SoftDeletingRelatedTranslation::onlyTrashed()->where('locale', 'bg')->sole()->getKey())
+        ->toBe($initialBulgarian->getKey());
+
+    $restoredOwner = $writer->sync(
+        $owner,
+        ['bg' => ['name' => 'Restored Bulgarian']],
+        SystemActor::Background,
+        $versioner->version($owner),
+    );
+    $restored = SoftDeletingRelatedTranslation::query()->where('locale', 'bg')->sole();
+
+    expect($restored->getKey())->toBe($initialBulgarian->getKey())
+        ->and($restored->getAttribute('name'))->toBe('Restored Bulgarian')
+        ->and($restored->getAttribute('description'))->toBe('Retained')
+        ->and($restoredOwner->getAvailableLocales())->toBe(['bg', 'en'])
+        ->and(SoftDeletingRelatedTranslation::withTrashed()->count())->toBe(2);
+
+    $writer->sync(
+        $owner,
+        ['en' => ['name' => 'English only']],
+        SystemActor::Background,
+        $versioner->version($owner),
+        TranslationSyncMode::Replace,
+    );
+
+    expect(SoftDeletingRelatedTranslation::onlyTrashed()->where('locale', 'bg')->count())->toBe(1);
+
+    $writer->sync(
+        $owner,
+        ['bg' => ['name' => 'Re-added after replace']],
+        SystemActor::Background,
+        $versioner->version($owner),
+    );
+
+    expect($owner->translated('name', 'bg'))->toBe('Re-added after replace')
+        ->and(SoftDeletingRelatedTranslation::query()->where('locale', 'bg')->sole()->getKey())
+        ->toBe($initialBulgarian->getKey())
+        ->and(SoftDeletingRelatedTranslation::withTrashed()->count())->toBe(2);
 });

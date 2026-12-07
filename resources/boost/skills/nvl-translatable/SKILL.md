@@ -55,6 +55,8 @@ Patch preserves omitted locales/fields; Replace removes omitted locales accordin
 Explicit null is a value, not omission; undeclared fields/locales, NUL-containing strings and oversized payloads reject.
 An omitted resource key is valid only for exactly one matching registration.
 `TranslationMutationPolicy::OwningServiceOnly` resources reject generic writer mutations; their domain service owns the complete workflow.
+Direct `RelatedTranslationStore` and `SelfTranslationStore` mutations (`upsert`, `delete`, `deleteExcept`) require an active transaction on `$owner->getConnection()` (throwing `OwnershipViolation` otherwise) and normalize/validate every locale against the definition.
+For soft-deleting related translation tables, `RelatedTranslationDefinition::$deletedRowPolicy` defaults to `RelatedTranslationDeletedRowPolicy::Restore` so soft-deleted rows are restored instead of permanently blocking a locale; choose `RelatedTranslationDeletedRowPolicy::Reject` or `RelatedTranslationDeletedRowPolicy::KeepHistory` explicitly when required.
 
 ## Operational constraints
 
@@ -68,7 +70,7 @@ Native arrays/paginators/models are the output; consumer DTOs and frontend types
 ## Verify
 
 Run `php artisan nvl:translatable:doctor --strict` after model/schema/registration changes.
-`php artisan nvl:translatable:gather --json` exposes the command-line resource catalog.
+`php artisan nvl:translatable:gather --json` exposes the command-line resource catalog as `SystemActor::Background` and requires a host-bound `TranslationResourceAuthorizer` (or per-resource authorization callback) permitting `TranslationResourceAbility::Report` and `TranslationResourceAbility::List`.
 Test both strategies, fallback/nulls, patch/replace, stale versions and final-locale behavior.
 Test actor freshness, owner isolation, loaded-child validation, selected connections and context restoration.
 Measure page-size scaling while preserving fresh admission; do not infer concurrent safety from sequential tests.

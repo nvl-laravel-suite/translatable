@@ -601,6 +601,35 @@ test('self store writes normalize the locale and reject undeclared locales and f
         ->and(TestSelfTranslatableModel::query()->orderBy('locale')->pluck('locale')->all())->toBe(['en', 'en-GB']);
 });
 
+test('self store direct deletes normalize and validate locales while preserving final-row protection', function (): void {
+    $model = TestSelfTranslatableModel::create(['entry_key' => 'store-delete-normalization', 'locale' => 'en', 'name' => 'English']);
+    $store = app(SelfTranslationStore::class);
+    $definition = $model->translationDefinition();
+
+    DB::transaction(static function () use ($store, $model, $definition): void {
+        $store->upsert($model, $definition, 'bg', ['name' => 'Bulgarian']);
+        $store->upsert($model, $definition, 'en-GB', ['name' => 'British']);
+    });
+
+    expect(DB::transaction(static fn (): bool => $store->delete($model, $definition, 'BG')))->toBeTrue()
+        ->and(TestSelfTranslatableModel::query()->where('entry_key', 'store-delete-normalization')->orderBy('locale')->pluck('locale')->all())
+        ->toBe(['en', 'en-GB']);
+
+    DB::transaction(static fn () => $store->deleteExcept($model, $definition, ['en_gb', 'EN-GB']));
+
+    $remaining = TestSelfTranslatableModel::query()->where('entry_key', 'store-delete-normalization')->sole();
+
+    expect($remaining->locale)->toBe('en-GB')
+        ->and(fn () => DB::transaction(static fn (): bool => $store->delete($remaining, $definition, 'en_gb')))
+        ->toThrow(TranslatableException::class, 'final locale row')
+        ->and(fn () => DB::transaction(static fn (): bool => $store->delete($remaining, $definition, 'fr')))
+        ->toThrow(InvalidLocaleException::class)
+        ->and(fn () => DB::transaction(static fn () => $store->deleteExcept($remaining, $definition, ['en-GB', 'not a locale'])))
+        ->toThrow(InvalidLocaleException::class)
+        ->and(TestSelfTranslatableModel::query()->where('entry_key', 'store-delete-normalization')->pluck('locale')->all())
+        ->toBe(['en-GB']);
+});
+
 test('rolls back the entire batch when a later model save is vetoed', function (bool $existing): void {
     Event::fake([TranslationResourceSynced::class]);
     $model = TestSelfTranslatableModel::create(['entry_key' => 'vetoed', 'locale' => 'en', 'name' => 'Original']);

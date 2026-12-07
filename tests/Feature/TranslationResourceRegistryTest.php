@@ -28,7 +28,9 @@ use Nvl\Translatable\Events\TranslationResourceSynced;
 use Nvl\Translatable\Exceptions\InvalidTranslatableFieldException;
 use Nvl\Translatable\Exceptions\TranslationResourceException;
 use Nvl\Translatable\Services\RelatedTranslationStore;
+use Nvl\Translatable\Services\SystemTranslationResourceAuthorizer;
 use Nvl\Translatable\Services\TranslationDoctor;
+use Nvl\Translatable\Services\TranslationResourceAuthorization;
 use Nvl\Translatable\Services\TranslationResourceGatherer;
 use Nvl\Translatable\Services\TranslationResourceRegistry;
 use Nvl\Translatable\Services\TranslationResourceVersioner;
@@ -765,6 +767,61 @@ test('it permits idempotent registration and rejects conflicting registry keys',
 test('the gather command emits registered resources as json', function (): void {
     $this->artisan('nvl:translatable:gather', ['--json' => true])
         ->expectsOutputToContain('"key": "tests.models"')
+        ->assertSuccessful();
+});
+
+test('the gather command fails cleanly with authorizer guidance under the default deny-all authorizer', function (): void {
+    app()->bind(TranslationResourceAuthorizer::class, SystemTranslationResourceAuthorizer::class);
+    app()->forgetInstance(TranslationResourceAuthorization::class);
+    app()->forgetInstance(TranslationResourceGatherer::class);
+
+    $this->artisan('nvl:translatable:gather')
+        ->expectsOutputToContain('does not authorize [report]')
+        ->expectsOutputToContain(TranslationResourceAuthorizer::class.' (or configure a per-resource authorization callback) to allow SystemActor::Background')
+        ->assertFailed();
+
+    $this->artisan('nvl:translatable:gather', ['resource' => 'tests.models', '--json' => true])
+        ->expectsOutputToContain('does not authorize [list]')
+        ->expectsOutputToContain(TranslationResourceAuthorizer::class.' (or configure a per-resource authorization callback) to allow SystemActor::Background')
+        ->assertFailed();
+});
+
+test('the gather command respects custom and per-resource authorization for background actors', function (): void {
+    app()->bind(TranslationResourceAuthorizer::class, static fn () => new class implements TranslationResourceAuthorizer
+    {
+        public function allows(
+            Authenticatable|SystemActor $actor,
+            TranslationResourceAbility $ability,
+            TranslationResourceDefinition $resource,
+            ?Model $record = null,
+        ): bool {
+            return false;
+        }
+    });
+    app()->forgetInstance(TranslationResourceAuthorization::class);
+    app()->forgetInstance(TranslationResourceGatherer::class);
+
+    $this->artisan('nvl:translatable:gather', ['resource' => 'tests.models'])
+        ->expectsOutputToContain('does not authorize [list]')
+        ->expectsOutputToContain('SystemActor::Background')
+        ->assertFailed();
+
+    app()->bind(TranslationResourceAuthorizer::class, SystemTranslationResourceAuthorizer::class);
+    app()->forgetInstance(TranslationResourceAuthorization::class);
+    app()->forgetInstance(TranslationResourceGatherer::class);
+    app(TranslationResourceRegistry::class)->register(
+        key: 'tests.cli-allowed',
+        modelClass: TestTranslatableModel::class,
+        label: 'CLI allowed models',
+        authorization: static fn (
+            Authenticatable|SystemActor $actor,
+            TranslationResourceAbility $ability,
+            ?Model $record,
+        ): bool => $actor === SystemActor::Background && $ability === TranslationResourceAbility::List,
+    );
+
+    $this->artisan('nvl:translatable:gather', ['resource' => 'tests.cli-allowed', '--json' => true])
+        ->expectsOutputToContain('"key": "tests.cli-allowed"')
         ->assertSuccessful();
 });
 

@@ -52,7 +52,7 @@ Use `Article::query()->withJoinedTranslation('bg')` to filter or sort by an exac
 
 `whereTranslated('title', 'contains', $search, 'bg')` uses Core's text matcher for a literal substring. Use `not contains` for its complement among non-null values in the selected locale. Resource search also uses the shared matcher.
 
-A host can bind its existing related table through `RelatedTranslationDefinition` using its translation model, owner key, foreign key and locale key. Run Doctor against the populated source and check locale uniqueness and ownership before switching application reads. For a soft-deleting locale table, set `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::Restore` to reuse a single matching deleted row under the owner lock. The default `Reject` policy refuses to write while a soft-deleted row holds the same owner and locale. Both policies are checked under the owner lock. When the write runs inside a transaction, as `TranslationWriter` does, they hold even on a table without a unique index. Several active rows for one owner and locale are always rejected; under these two policies, several deleted rows are rejected too. A table that deliberately keeps deleted locale rows as history, with a unique index limited to active rows (`WHERE deleted_at IS NULL`), sets `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::KeepHistory` to add a fresh active row next to them. Doctor requires that active-only index for KeepHistory and fails while a complete owner+locale index remains, because it would block the new rows.
+A host can bind its existing related table through `RelatedTranslationDefinition` using its translation model, owner key, foreign key and locale key. Run Doctor against the populated source and check locale uniqueness and ownership before switching application reads. For a soft-deleting locale table, the default `RelatedTranslationDeletedRowPolicy::Restore` policy restores and reuses a single matching soft-deleted row under the owner lock so deleting a locale does not permanently block recreating it later. Set `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::Reject` when a soft-deleted row must continue refusing writes to that owner and locale. Both policies are checked under the owner lock inside the required source-connection transaction, so they hold even on a table without a unique index. Several active rows for one owner and locale are always rejected; under these two policies, several deleted rows are rejected too. A table that deliberately keeps deleted locale rows as history, with a unique index limited to active rows (`WHERE deleted_at IS NULL`), sets `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::KeepHistory` to add a fresh active row next to them. Doctor requires that active-only index for KeepHistory and fails while a complete owner+locale index remains, because it would block the new rows.
 
 Still add a complete owner and locale unique index in a host migration. Use the definition's partition and foreign-key columns, and leave out `owner_scope_key` for unowned storage:
 
@@ -107,6 +107,18 @@ For a grouped self-row definition with `allowDeletingLastTranslation: true`, del
 
 The optional resource key may be omitted only when exactly one resource is registered for the concrete model. An explicit key must still match that model and its canonical storage, query scope, and actor policy. TranslationMutationPolicy::OwningServiceOnly reserves mutations for the owning domain service; generic TranslationWriter rejects them. Domain services may use the model's cast and storage seams inside their own authorized workflow.
 
+### Direct store transaction requirement
+
+While `TranslationWriter::sync()` and `TranslationWriter::deleteLocale()` open and manage their own transaction on the model's actual connection, direct store mutations on `RelatedTranslationStore` and `SelfTranslationStore` (`upsert()`, `delete()`, and `deleteExcept()`) require the caller to already hold an active transaction on `$owner->getConnection()`:
+
+    $owner->getConnection()->transaction(static function () use ($store, $owner): void {
+        $definition = $owner->translationDefinition();
+        $store->upsert($owner, $definition, 'bg', ['title' => 'Заглавие']);
+        $store->delete($owner, $definition, 'en-GB');
+    });
+
+Calling a direct store mutation outside an active transaction on `$owner->getConnection()` fails closed with `Nvl\Support\Ownership\Exceptions\OwnershipViolation` (`Translation writes require their actual source transaction.`). Direct `upsert()`, `delete()`, and `deleteExcept()` normalize and validate every locale against the model definition and reject unsupported or malformed locales; `upsert()` also accepts only declared translated fields.
+
 ## Catalog reads
 
 TranslationResourceGatherer returns native arrays, not package DTOs:
@@ -128,13 +140,13 @@ For ordinary filtered resources, summaries compute the logical total and exact l
 
 The host chooses how query, stored preference, session, and cookie values select a request locale. A complete consumer-owned middleware example and its precedence/restoration tests live in `tests/Fixtures/Consumer/HandleContentLocale.php` in the source checkout and `tests/Feature/HandleContentLocaleMiddlewareTest.php` in the source checkout. Copy or adapt it into the application's HTTP layer and keep its `consumer.content_locale.*` settings in the application. Translatable publishes no middleware class or HTTP settings and has no direct Symfony HTTP requirement.
 
-Bind `Nvl\Translatable\Contracts\ContentLocalePreferenceResolver` to supply a stored preference without that middleware. When no content locale was set explicitly, `ContentLocale::get()` and model reads use a supported preference before the application locale. The resolver runs on every such read, so keep it cheap and free of side effects. Direct `RelatedTranslationStore`/`SelfTranslationStore` writes validate the locale and accept only declared translated fields.
+Bind `Nvl\Translatable\Contracts\ContentLocalePreferenceResolver` to supply a stored preference without that middleware. When no content locale was set explicitly, `ContentLocale::get()` and model reads use a supported preference before the application locale. The resolver runs on every such read, so keep it cheap and free of side effects.
 
 ## Locale and diagnostics
 
 ContentLocale is scoped to request/job context. Explicit locale arguments override it. Fallback returns the configured candidate when a locale or value is missing; callers can inspect TranslationResolution to distinguish missing, null, and fallback. Native Ownership context restoration also restores the content locale.
 
-Run php artisan nvl:translatable:doctor --strict to inspect registered resources and schema. Use php artisan nvl:translatable:gather --json for a command-line catalog. The package tests cover related and grouped storage, revisions, fallback, native owner isolation, adoption, queue restoration, and malformed envelopes.
+Run `php artisan nvl:translatable:doctor --strict` to inspect registered resources and schema. Use `php artisan nvl:translatable:gather --json` for a command-line catalog. `nvl:translatable:gather` executes as `SystemActor::Background` and enforces authorization: because the default `TranslationResourceAuthorizer` denies all operations, the host must bind `TranslationResourceAuthorizer` (or configure a per-resource `authorization` callback) permitting `SystemActor::Background` for `TranslationResourceAbility::Report` (summaries) and `TranslationResourceAbility::List` (resource records) before running the command. The package tests cover related and grouped storage, revisions, fallback, native owner isolation, adoption, queue restoration, and malformed envelopes.
 
 See [UPGRADING.md](UPGRADING.md) for the 7.x contract change and [SECURITY.md](SECURITY.md) for admission requirements.
 

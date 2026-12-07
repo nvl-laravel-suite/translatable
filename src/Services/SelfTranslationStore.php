@@ -26,6 +26,9 @@ final readonly class SelfTranslationStore
     /**
      * Create or update one grouped locale row using a race-safe unique-key lookup.
      *
+     * Callers must already hold an active transaction on `$owner->getConnection()`;
+     * otherwise `OwnershipViolation` is thrown. `TranslationWriter` opens that transaction automatically.
+     *
      * @param  array<string, mixed>  $attributes
      */
     public function upsert(
@@ -59,6 +62,9 @@ final readonly class SelfTranslationStore
     /**
      * Delete every grouped locale row outside the supplied locale set.
      *
+     * Callers must already hold an active transaction on `$owner->getConnection()`.
+     * Every locale in `$locales` is normalized and validated against the definition.
+     *
      * @param  list<string>  $locales
      */
     public function deleteExcept(
@@ -68,6 +74,7 @@ final readonly class SelfTranslationStore
     ): void {
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
+        $locales = array_values(array_unique(array_map($definition->assertLocale(...), $locales)));
 
         if ($locales === [] && ! $definition->allowDeletingLastTranslation) {
             throw new TranslatableException(
@@ -94,6 +101,9 @@ final readonly class SelfTranslationStore
 
     /**
      * Delete one grouped locale row while preserving the required final row.
+     *
+     * Callers must already hold an active transaction on `$owner->getConnection()`.
+     * The locale is normalized and validated against the definition.
      */
     public function delete(
         Model&SelfTranslatableModel $owner,
@@ -102,6 +112,7 @@ final readonly class SelfTranslationStore
     ): bool {
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
+        $locale = $definition->assertLocale($locale);
         $query = $this->groupQuery($canonicalOwner, $definition);
         $rows = (clone $query)->lockForUpdate()->get();
 

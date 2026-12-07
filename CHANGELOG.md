@@ -5,6 +5,20 @@ All notable changes to `nvl/translatable` are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- `RelatedTranslationDefinition` now defaults `$deletedRowPolicy` to `RelatedTranslationDeletedRowPolicy::Restore` instead of `Reject` so soft-deleting a related translation row does not permanently block recreating that locale; consumers requiring strict blocking or historical rows can still declare `Reject` or `KeepHistory` explicitly.
+
+### Fixed
+
+- `RelatedTranslationStore::delete()`, `RelatedTranslationStore::deleteExcept()`, `SelfTranslationStore::delete()`, and `SelfTranslationStore::deleteExcept()` now normalize and validate every locale against the model definition (`assertLocale()`), preventing unnormalized locale tags (such as `en_gb` or `EN`) from missing the target row or causing `deleteExcept()` to delete rows meant to be kept.
+- `RelatedTranslationStore` now also honors `RelatedTranslationDeletedRowPolicy::Restore` in its unique-constraint conflict recovery path.
+- `nvl:translatable:gather` now catches `TranslationResourceException`, returns a non-zero exit code with actionable guidance naming `TranslationResourceAuthorizer` and `SystemActor::Background` when authorization is denied (including under the default deny-all authorizer), and documents its background-actor authorization requirement in command help.
+
+### Documentation
+
+- Documented the active source-connection transaction requirement (`$owner->getConnection()->transaction(...)`) for direct `RelatedTranslationStore` and `SelfTranslationStore` mutations (`upsert()`, `delete()`, `deleteExcept()`), the default `Restore` deleted-row policy, and the `TranslationResourceAuthorizer` requirement for `nvl:translatable:gather` across `README.md`, PHPDocs, and Boost skills/guidelines.
+
 ## [7.5.0] - 2026-11-17
 
 ### Fixed

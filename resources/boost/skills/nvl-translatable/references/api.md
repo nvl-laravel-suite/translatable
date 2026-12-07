@@ -361,7 +361,7 @@ public static function unknown(string $key, array $registered): self
 
 ```text
 final readonly class Nvl\Translatable\RelatedTranslationDefinition extends Nvl\Translatable\TranslationDefinition
-public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, ?string $ownershipResource=null, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Reject, bool $cacheResolvedValues=false): mixed
+public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, ?string $ownershipResource=null, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Restore, bool $cacheResolvedValues=false): mixed
 @param class-string<Model> $translationModel
 resolved @param class-string<Illuminate\Database\Eloquent\Model> $translationModel
 @param list<string> $fields

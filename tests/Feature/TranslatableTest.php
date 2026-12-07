@@ -728,3 +728,28 @@ test('related store writes normalize the locale and reject undeclared locales an
         ->and(fn () => $upsert('en', ['test_translatable_model_id' => 999]))->toThrow(InvalidTranslatableFieldException::class)
         ->and(TestTranslatableModelTranslation::query()->pluck('locale')->all())->toBe(['en-GB']);
 });
+
+test('related store direct deletes normalize and validate locales so the intended rows are removed', function (): void {
+    $model = TestTranslatableModel::create(['slug' => 'store-delete-normalization']);
+    $store = app(RelatedTranslationStore::class);
+    $definition = $model->translationDefinition();
+
+    DB::transaction(static function () use ($store, $model, $definition): void {
+        $store->upsert($model, $definition, 'en', ['name' => 'English']);
+        $store->upsert($model, $definition, 'bg', ['name' => 'Bulgarian']);
+        $store->upsert($model, $definition, 'en-GB', ['name' => 'British']);
+    });
+
+    expect(DB::transaction(static fn (): bool => $store->delete($model, $definition, 'BG')))->toBeTrue()
+        ->and(TestTranslatableModelTranslation::query()->orderBy('locale')->pluck('locale')->all())
+        ->toBe(['en', 'en-GB']);
+
+    DB::transaction(static fn () => $store->deleteExcept($model, $definition, ['en_gb', 'EN-GB']));
+
+    expect(TestTranslatableModelTranslation::query()->pluck('locale')->all())->toBe(['en-GB'])
+        ->and(fn () => DB::transaction(static fn (): bool => $store->delete($model, $definition, 'fr')))
+        ->toThrow(InvalidLocaleException::class)
+        ->and(fn () => DB::transaction(static fn () => $store->deleteExcept($model, $definition, ['en-GB', 'not a locale'])))
+        ->toThrow(InvalidLocaleException::class)
+        ->and(TestTranslatableModelTranslation::query()->pluck('locale')->all())->toBe(['en-GB']);
+});

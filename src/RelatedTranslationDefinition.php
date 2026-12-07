@@ -39,7 +39,7 @@ final readonly class RelatedTranslationDefinition extends TranslationDefinition
         ?bool $fallbackOnNull = null,
         TranslationMutationPolicy $mutationPolicy = TranslationMutationPolicy::Direct,
         ?string $ownershipResource = null,
-        public RelatedTranslationDeletedRowPolicy $deletedRowPolicy = RelatedTranslationDeletedRowPolicy::Reject,
+        public RelatedTranslationDeletedRowPolicy $deletedRowPolicy = RelatedTranslationDeletedRowPolicy::Restore,
         public bool $cacheResolvedValues = false,
     ) {
         parent::__construct(
