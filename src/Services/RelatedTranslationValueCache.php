@@ -10,13 +10,13 @@ use Nvl\Translatable\RelatedTranslationDefinition;
 use Nvl\Translatable\TranslationResolution;
 use WeakMap;
 
-/** Request-scoped scalar results. Owned or transactional reads always use the source. @internal */
+/** Request-scoped scalar results. Transactional reads always use the source. @internal */
 final class RelatedTranslationValueCache
 {
     /** @var WeakMap<Connection, array<string,array<string,TranslationResolution>>> */
     private WeakMap $entries;
 
-    public function __construct(private readonly TranslationOwnership $ownership)
+    public function __construct()
     {
         $this->entries = new WeakMap;
     }
@@ -28,7 +28,6 @@ final class RelatedTranslationValueCache
         if ($key === null) {
             return [];
         }
-        $this->ownership->assertOwner($owner, $definition);
         $prefix = $this->prefix($owner, $definition, $locale);
         $results = [];
         foreach ($this->entries[$owner->getConnection()][$key] ?? [] as $entryKey => $resolution) {
@@ -78,7 +77,7 @@ final class RelatedTranslationValueCache
 
     private function readKey(Model $owner, RelatedTranslationDefinition $definition): ?string
     {
-        if ($definition->ownershipResource !== null || $owner->getConnection()->transactionLevel() !== 0
+        if ($owner->getConnection()->transactionLevel() !== 0
             || ! $owner->exists || $owner->relationLoaded('translations') || $owner->isDirty($definition->ownerKey)) {
             return null;
         }

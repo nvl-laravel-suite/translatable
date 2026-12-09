@@ -20,7 +20,6 @@ use Nvl\Translatable\Services\ContentLocale;
 use Nvl\Translatable\Services\RelatedTranslationJoin;
 use Nvl\Translatable\Services\RelatedTranslationStore;
 use Nvl\Translatable\Services\RelatedTranslationValueCache;
-use Nvl\Translatable\Services\TranslationOwnership;
 use Nvl\Translatable\Services\TranslationResolver;
 
 /**
@@ -288,7 +287,7 @@ trait Translatable
     {
         $this->translationDefinition()->assertLocale($locale ?? $this->getCurrentLocale());
 
-        return app(TranslationOwnership::class)->query($query, $this->translationDefinition())->with('translations');
+        return $query->with('translations');
     }
 
     /**
@@ -299,7 +298,7 @@ trait Translatable
      */
     public function scopeWithAllTranslations(Builder $query): Builder
     {
-        return app(TranslationOwnership::class)->query($query, $this->translationDefinition())->with('translations');
+        return $query->with('translations');
     }
 
     /**
@@ -347,7 +346,7 @@ trait Translatable
             );
         }
 
-        return app(TranslationOwnership::class)->query($query, $this->translationDefinition())->whereHas(
+        return $query->whereHas(
             'translations',
             static function (Builder $translationQuery) use ($options, $resolvedLocale, $field, $normalizedOperator, $value): void {
                 $translationQuery->where($options->localeKey, $resolvedLocale);
@@ -378,7 +377,7 @@ trait Translatable
         $definition->assertTranslatableField($field);
         $resolvedLocale = $definition->assertLocale($locale ?? $this->getCurrentLocale());
 
-        return app(TranslationOwnership::class)->query($query, $this->translationDefinition())->whereHas(
+        return $query->whereHas(
             'translations',
             static fn (Builder $translationQuery): Builder => $translationQuery
                 ->where($definition->localeKey, $resolvedLocale)
@@ -401,7 +400,7 @@ trait Translatable
         $definition->assertTranslatableField($field);
         $resolvedLocale = $definition->assertLocale($locale ?? $this->getCurrentLocale());
 
-        return app(TranslationOwnership::class)->query($query, $this->translationDefinition())->whereHas(
+        return $query->whereHas(
             'translations',
             static fn (Builder $translationQuery): Builder => $translationQuery
                 ->where($definition->localeKey, $resolvedLocale)
@@ -432,7 +431,6 @@ trait Translatable
             );
         }
 
-        $query = app(TranslationOwnership::class)->query($query, $options);
         $translationModel = $this->newRelatedInstance($options->translationModel);
         $translationTable = $translationModel->getTable();
         $ownerTable = $this->getTable();
@@ -497,7 +495,7 @@ trait Translatable
     }
 
     /**
-     * Revalidate loaded native translation properties in the current tenant context.
+     * Revalidate loaded native translation properties.
      *
      * @param  string  $key
      */

@@ -8,8 +8,6 @@ use Illuminate\Support\ServiceProvider;
 use Nvl\Support\Doctor\DoctorCheck;
 use Nvl\Support\Doctor\PackageDoctorContributor;
 use Nvl\Support\Globals\GlobalNames;
-use Nvl\Support\Ownership\Contracts\OwnershipIntegratedProvider;
-use Nvl\Support\Ownership\Services\OwnershipContextParticipants;
 use Nvl\Support\Providers\SupportServiceProvider;
 use Nvl\Support\Traits\MergesPackageConfiguration;
 use Nvl\Support\Traits\RegistersNamespacedResources;
@@ -18,7 +16,6 @@ use Nvl\Translatable\Console\Commands\TranslatableDoctorCommand;
 use Nvl\Translatable\Contracts\ContentLocalePreferenceResolver;
 use Nvl\Translatable\Contracts\TranslationResourceAuthorizer;
 use Nvl\Translatable\Exceptions\TranslationResourceException;
-use Nvl\Translatable\Ownership\TranslationContextParticipant;
 use Nvl\Translatable\Services\ContentLocale;
 use Nvl\Translatable\Services\NullContentLocalePreferenceResolver;
 use Nvl\Translatable\Services\RelatedTranslationStore;
@@ -26,7 +23,7 @@ use Nvl\Translatable\Services\RelatedTranslationValueCache;
 use Nvl\Translatable\Services\SelfTranslationStore;
 use Nvl\Translatable\Services\SystemTranslationResourceAuthorizer;
 use Nvl\Translatable\Services\TranslationDoctor;
-use Nvl\Translatable\Services\TranslationOwnership;
+use Nvl\Translatable\Services\TranslationIdentityGuard;
 use Nvl\Translatable\Services\TranslationPayloadValidator;
 use Nvl\Translatable\Services\TranslationResolver;
 use Nvl\Translatable\Services\TranslationResourceAuthorization;
@@ -39,7 +36,7 @@ use Nvl\Translatable\Services\TranslationWriter;
 /**
  * Registers the shared translation runtime and its publishable package resources.
  */
-final class TranslatableServiceProvider extends ServiceProvider implements OwnershipIntegratedProvider
+final class TranslatableServiceProvider extends ServiceProvider
 {
     use MergesPackageConfiguration;
     use RegistersNamespacedResources;
@@ -69,7 +66,7 @@ final class TranslatableServiceProvider extends ServiceProvider implements Owner
 
         $this->app->register(TranslatableLocaleServiceProvider::class);
         $this->app->scoped(ContentLocale::class);
-        $this->app->scoped(TranslationOwnership::class);
+        $this->app->scoped(TranslationIdentityGuard::class);
         $this->app->scoped(TranslationResolver::class);
         $this->app->scoped(TranslationDoctor::class);
         $this->app->scoped(TranslationPayloadValidator::class);
@@ -97,7 +94,6 @@ final class TranslatableServiceProvider extends ServiceProvider implements Owner
      */
     public function boot(TranslationResourceRegistry $resources): void
     {
-        $this->app->make(OwnershipContextParticipants::class)->register(TranslationContextParticipant::class);
         $this->app->make(GlobalNames::class)->translations('translatable', __DIR__.'/../../lang', $this->app->make('translation.loader'));
         $this->publishes([
             __DIR__.'/../../lang' => lang_path('vendor/nvl-translatable'),

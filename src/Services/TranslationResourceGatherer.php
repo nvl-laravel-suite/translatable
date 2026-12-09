@@ -17,10 +17,6 @@ use Nvl\Support\Contracts\LocaleCatalog;
 use Nvl\Support\Contracts\TextMatcher;
 use Nvl\Support\Enums\SystemActor;
 use Nvl\Support\Events\DomainEventDispatcher;
-use Nvl\Support\Ownership\Contracts\OwnershipContext;
-use Nvl\Support\Ownership\Enums\OwnershipContextMode;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 use Nvl\Translatable\Contracts\SelfTranslatableModel;
 use Nvl\Translatable\Contracts\TranslatableModel;
 use Nvl\Translatable\Contracts\TranslatableResourceModel;
@@ -52,9 +48,6 @@ final readonly class TranslationResourceGatherer
         private TranslationResourceAuthorization $authorization,
         private TranslationResourceVersioner $versioner,
         private TranslationResourceLocator $locator,
-        private TranslationOwnership $ownership,
-        private OwnershipResourceRegistry $ownershipResources,
-        private OwnershipContext $ownershipContext,
         private DomainEventDispatcher $domainEvents,
         private ?TextMatcher $textMatcher = null,
     ) {}
@@ -76,19 +69,7 @@ final readonly class TranslationResourceGatherer
                 return [...$metadata, 'available' => false, 'total' => 0, 'coverage' => []];
             }
 
-            try {
-                ['total' => $total, 'coverage' => $coverage] = $this->coverageCounts($resource, $model, $metadata['locales']);
-            } catch (OwnershipViolation $exception) {
-                if (! $this->allowsMetadataOnlyCatalog($model)) {
-                    throw $exception;
-                }
-
-                $total = 0;
-                $coverage = array_fill_keys(
-                    $metadata['locales'],
-                    ['translated' => 0, 'missing' => 0],
-                );
-            }
+            ['total' => $total, 'coverage' => $coverage] = $this->coverageCounts($resource, $model, $metadata['locales']);
 
             return [...$metadata, 'available' => true, 'total' => $total, 'coverage' => $coverage];
         }, $this->resources->all());
@@ -300,15 +281,11 @@ final readonly class TranslationResourceGatherer
         if ($model instanceof SelfTranslatableModel && $definition instanceof SelfTranslationDefinition) {
             $table = $model->getTable();
             $alias = 'translation_coverage_rows';
-            $partitionColumns = $this->ownershipColumns($definition);
-            $visibleRows = $this->locator->rows($resource)->select(array_values(array_unique([
-                ...$partitionColumns, $definition->groupKey, $definition->localeKey,
-            ])));
+            $visibleRows = $this->locator->rows($resource)->select([
+                $definition->groupKey,
+                $definition->localeKey,
+            ]);
             $presence = $model->getConnection()->query()->selectRaw('1')->fromSub($visibleRows, $alias);
-
-            foreach ($partitionColumns as $column) {
-                $presence->whereColumn("{$alias}.{$column}", "{$table}.{$column}");
-            }
 
             return $presence->whereColumn("{$alias}.{$definition->groupKey}", "{$table}.{$definition->groupKey}")
                 ->where("{$alias}.{$definition->localeKey}", $locale);
@@ -366,29 +343,20 @@ final readonly class TranslationResourceGatherer
             && $definition instanceof SelfTranslationDefinition) {
             $table = $model->getTable();
             $alias = 'translation_coverage_rows';
-            $partitionColumns = $this->ownershipColumns($definition);
-            $visibleRows = $this->locator->rows($resource)->select(array_values(array_unique([
-                ...$partitionColumns,
+            $visibleRows = $this->locator->rows($resource)->select([
                 $definition->groupKey,
                 $definition->localeKey,
-            ])));
+            ]);
 
             return $query->whereExists(
                 static function (QueryBuilder $translatedQuery) use (
                     $alias,
                     $definition,
                     $locale,
-                    $partitionColumns,
                     $table,
                     $visibleRows,
                 ): void {
-                    $translatedQuery->selectRaw('1')->fromSub($visibleRows, $alias);
-
-                    foreach ($partitionColumns as $column) {
-                        $translatedQuery->whereColumn("{$alias}.{$column}", "{$table}.{$column}");
-                    }
-
-                    $translatedQuery
+                    $translatedQuery->selectRaw('1')->fromSub($visibleRows, $alias)
                         ->whereColumn(
                             "{$alias}.{$definition->groupKey}",
                             "{$table}.{$definition->groupKey}",
@@ -455,9 +423,7 @@ final readonly class TranslationResourceGatherer
         $definition = $model->translationDefinition();
         $table = $model->getTable();
         $alias = 'translation_search_rows';
-        $partitionColumns = $this->ownershipColumns($definition);
         $visibleRows = $this->locator->rows($resource)->select(array_values(array_unique([
-            ...$partitionColumns,
             $definition->groupKey,
             ...$resource->searchableColumns,
         ])));
@@ -467,21 +433,15 @@ final readonly class TranslationResourceGatherer
                 $alias,
                 $definition,
                 $resource,
-                $partitionColumns,
                 $table,
                 $term,
                 $visibleRows,
             ): void {
-                $query->selectRaw('1')->fromSub($visibleRows, $alias);
-
-                foreach ($partitionColumns as $column) {
-                    $query->whereColumn("{$alias}.{$column}", "{$table}.{$column}");
-                }
-
-                $query->whereColumn(
-                    "{$alias}.{$definition->groupKey}",
-                    "{$table}.{$definition->groupKey}",
-                );
+                $query->selectRaw('1')->fromSub($visibleRows, $alias)
+                    ->whereColumn(
+                        "{$alias}.{$definition->groupKey}",
+                        "{$table}.{$definition->groupKey}",
+                    );
                 $matcher = $this->textMatcher ?? app(TextMatcher::class);
                 $nested = $query->forNestedWhere();
                 foreach ($resource->searchableColumns as $index => $column) {
@@ -530,29 +490,20 @@ final readonly class TranslationResourceGatherer
             && $definition instanceof SelfTranslationDefinition) {
             $table = $model->getTable();
             $alias = 'translation_missing_rows';
-            $partitionColumns = $this->ownershipColumns($definition);
-            $visibleRows = $this->locator->rows($resource)->select(array_values(array_unique([
-                ...$partitionColumns,
+            $visibleRows = $this->locator->rows($resource)->select([
                 $definition->groupKey,
                 $definition->localeKey,
-            ])));
+            ]);
 
             $builder->whereNotExists(
                 static function (QueryBuilder $query) use (
                     $alias,
                     $definition,
                     $locale,
-                    $partitionColumns,
                     $table,
                     $visibleRows,
                 ): void {
-                    $query->selectRaw('1')->fromSub($visibleRows, $alias);
-
-                    foreach ($partitionColumns as $column) {
-                        $query->whereColumn("{$alias}.{$column}", "{$table}.{$column}");
-                    }
-
-                    $query
+                    $query->selectRaw('1')->fromSub($visibleRows, $alias)
                         ->whereColumn(
                             "{$alias}.{$definition->groupKey}",
                             "{$table}.{$definition->groupKey}",
@@ -571,30 +522,6 @@ final readonly class TranslationResourceGatherer
                 $locale,
             ),
         );
-    }
-
-    /**
-     * Return ownership columns after the row query has admitted canonical storage.
-     *
-     * @return list<string>
-     */
-    private function ownershipColumns(SelfTranslationDefinition $definition): array
-    {
-        return $this->ownership->partitionColumns($definition);
-    }
-
-    /** Admit metadata-only reporting for explicitly catalogued platform resources. */
-    private function allowsMetadataOnlyCatalog(Model&TranslatableResourceModel $model): bool
-    {
-        $ownershipResource = $model->translationDefinition()->ownershipResource;
-        if ($ownershipResource === null) {
-            return false;
-        }
-
-        $resource = $this->ownershipResources->get($ownershipResource);
-
-        return $resource->allowsCentral
-            && $this->ownershipContext->snapshot()->mode === OwnershipContextMode::Central;
     }
 
     /** Normalize one logical translatable resource for central management consumers.

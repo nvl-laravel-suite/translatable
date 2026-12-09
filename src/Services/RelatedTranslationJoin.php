@@ -14,7 +14,7 @@ use Nvl\Translatable\RelatedTranslationDefinition;
 /** @internal */
 final readonly class RelatedTranslationJoin
 {
-    public function __construct(private TranslationOwnership $ownership, private RelatedTranslationStore $store) {}
+    public function __construct(private RelatedTranslationStore $store) {}
 
     /**
      * @template T of Model
@@ -43,15 +43,14 @@ final readonly class RelatedTranslationJoin
             }
         }
         $foreignKey = $definition->foreignKey($table);
-        $partitions = $this->ownership->partitionColumns($definition);
-        $columns = array_values(array_unique([$related->getKeyName(), $foreignKey, $definition->localeKey, ...$partitions, ...$definition->fields]));
+        $columns = array_values(array_unique([$related->getKeyName(), $foreignKey, $definition->localeKey, ...$definition->fields]));
         $rankColumn = 'nvl_join_rank';
         while (in_array($rankColumn, $columns, true)) {
             $rankColumn .= '_';
         }
         $candidates = $related->newQuery()->select(array_map($related->qualifyColumn(...), $columns));
         $candidates->getQuery()->where($related->qualifyColumn($definition->localeKey), $locale);
-        $partition = implode(', ', array_map(fn (string $column): string => $grammar->wrap($related->qualifyColumn($column)), [$foreignKey, ...$partitions]));
+        $partition = $grammar->wrap($related->qualifyColumn($foreignKey));
         $id = $grammar->wrap($related->getQualifiedKeyName());
         $rank = $grammar->wrap($rankColumn);
         $this->assertRankSql($partition, $id, $rank);
@@ -62,16 +61,9 @@ final readonly class RelatedTranslationJoin
         if ($base->columns === null) {
             $query->select($owner->qualifyColumn('*'));
         }
-        $query = $this->ownership->query($query, $definition);
-        if ($definition->ownershipResource !== null) {
-            $query->useWritePdo();
-        }
 
-        return $query->leftJoinSub($first, $alias, static function (JoinClause $join) use ($alias, $definition, $foreignKey, $owner, $partitions): void {
+        return $query->leftJoinSub($first, $alias, static function (JoinClause $join) use ($alias, $definition, $foreignKey, $owner): void {
             $join->on("{$alias}.{$foreignKey}", '=', $owner->qualifyColumn($definition->ownerKey));
-            foreach ($partitions as $column) {
-                $join->on("{$alias}.{$column}", '=', $owner->qualifyColumn($column));
-            }
         });
     }
 

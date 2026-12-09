@@ -25,9 +25,9 @@ use UnitEnum;
  */
 final class TranslationResourceVersioner
 {
-    /** Resolve canonical ownership and reuse admitted central preload identities. */
+    /** Resolve canonical identity hashes and reuse preloaded identities. */
     public function __construct(
-        private readonly TranslationOwnership $ownership,
+        private readonly TranslationIdentityGuard $identityGuard,
         private readonly TranslationResourceLocator $locator,
     ) {}
 
@@ -38,11 +38,11 @@ final class TranslationResourceVersioner
     {
         $definition = $owner->translationDefinition();
         $rows = [];
-        $resolvedPartitionKey = $this->locator->consumeResolvedPartitionKey($owner, $definition);
+        $resolvedIdentityKey = $this->locator->consumeResolvedIdentityKey($owner, $definition);
         $loadedTranslations = $owner->relationLoaded('translations')
             ? $owner->getRelation('translations')
             : null;
-        $translations = $resolvedPartitionKey !== null && $loadedTranslations instanceof Collection
+        $translations = $resolvedIdentityKey !== null && $loadedTranslations instanceof Collection
             ? $loadedTranslations
             : $owner->getAllTranslations();
         $versionedFields = [
@@ -80,8 +80,8 @@ final class TranslationResourceVersioner
         ksort($rows);
         $state = [
             'id' => $owner->translationResourceKey(),
-            'ownership' => $resolvedPartitionKey
-                ?? $this->ownership->partitionKey($owner, $definition),
+            'identity' => $resolvedIdentityKey
+                ?? $this->identityGuard->identityKey($owner, $definition),
         ];
         if (! $definition instanceof SelfTranslationDefinition) {
             $updatedAtColumn = $owner->getUpdatedAtColumn();
@@ -104,7 +104,7 @@ final class TranslationResourceVersioner
 
         return $this->hashState([
             'id' => $owner->translationResourceKey(),
-            'ownership' => $this->ownership->partitionKey($owner, $definition),
+            'identity' => $this->identityGuard->identityKey($owner, $definition),
             'translations' => [],
         ]);
     }

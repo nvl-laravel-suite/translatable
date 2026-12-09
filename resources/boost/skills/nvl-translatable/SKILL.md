@@ -11,7 +11,7 @@ The host owns its models/schema, HTTP locale selection, actor policy and present
 
 ## References
 
-- [Installation](references/installation.md): providers, config, publishing and optional Ownership setup.
+- [Installation](references/installation.md): providers, config and publishing setup.
 - [API](references/api.md): definitions, model/trait contracts, writer/reader signatures and shapes.
 - [Usage](references/usage.md): related/self models, registration, revision writes, locale and batch reads.
 
@@ -26,8 +26,6 @@ Related storage needs a same-connection owner/translation schema, parent foreign
 Self storage needs an immutable group key distinct from physical ID and a unique group/locale index.
 Register each exact concrete model under `TranslationResourceRegistry`.
 Declare search/display/order columns and maximum page size; substitutions require deliberate registration/schema compatibility.
-With native Ownership, register/adopt the exact resources and required principals before admitted use.
-A tenant-named column alone does not supply owner authority.
 
 ## Read the appropriate projection
 
@@ -63,7 +61,6 @@ For soft-deleting related translation tables, `RelatedTranslationDefinition::$de
 Self groups protect their final live locale unless `allowDeletingLastTranslation` is explicitly enabled.
 An allowed empty Replace can return an empty/nonpersisted or trashed group identity; do not treat it as a live writer target.
 No package HTTP middleware, query/session/cookie policy or generic mutation endpoint is supplied.
-Boot unowned features with optional Ownership physically absent; missing required owner context fails closed.
 Do not cache canonical authority/schema admission in a consumer to reduce query count.
 Native arrays/paginators/models are the output; consumer DTOs and frontend types stay in the application.
 

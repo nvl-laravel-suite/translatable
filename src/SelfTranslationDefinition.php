@@ -36,7 +36,6 @@ final readonly class SelfTranslationDefinition extends TranslationDefinition
         ?bool $fallbackOnNull = null,
         public bool $allowDeletingLastTranslation = false,
         TranslationMutationPolicy $mutationPolicy = TranslationMutationPolicy::Direct,
-        ?string $ownershipResource = null,
     ) {
         parent::__construct(
             fields: $fields,
@@ -46,7 +45,6 @@ final readonly class SelfTranslationDefinition extends TranslationDefinition
             fallbackLocales: $fallbackLocales,
             fallbackOnNull: $fallbackOnNull,
             mutationPolicy: $mutationPolicy,
-            ownershipResource: $ownershipResource,
         );
 
         $this->assertColumn($this->groupKey, 'group key');
@@ -59,7 +57,7 @@ final readonly class SelfTranslationDefinition extends TranslationDefinition
         $this->assertFieldsExclude([$this->groupKey]);
         $structuralColumns = array_map(
             mb_strtolower(...),
-            [$this->groupKey, $this->localeKey, 'tenant_id', 'ownership_key', 'owner_scope_key', 'owner_reference'],
+            [$this->groupKey, $this->localeKey],
         );
 
         foreach ($this->sharedFields as $sharedField) {

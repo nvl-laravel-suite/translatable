@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Nvl\Support\Contracts\TextMatcher;
 use Nvl\Support\Enums\SystemActor;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
 use Nvl\Translatable\Enums\TranslationStorageStrategy;
 use Nvl\Translatable\Enums\TranslationSyncMode;
 use Nvl\Translatable\Events\TranslationResourceLocaleDeleted;
@@ -95,7 +94,7 @@ test('self locale batches require the actual group transaction before writing', 
     $owner = TestSelfTranslatableModel::create(['entry_key' => 'batch-transaction', 'locale' => 'en', 'name' => 'Original']);
 
     expect(fn () => app(SelfTranslationStore::class)->upsertMany($owner, $owner->translationDefinition(), ['bg' => ['name' => 'Rejected']]))
-        ->toThrow(OwnershipViolation::class)
+        ->toThrow(TranslatableException::class)
         ->and(TestSelfTranslatableModel::where('entry_key', 'batch-transaction')->count())->toBe(1);
 });
 

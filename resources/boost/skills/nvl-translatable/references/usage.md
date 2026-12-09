@@ -87,7 +87,7 @@ The example assumes an actual `slug` column. The registry accepts exact concrete
 
 Bind `TranslationResourceAuthorizer::allows(Authenticatable|SystemActor $actor, TranslationResourceAbility $ability, TranslationResourceDefinition $resource, ?Model $record = null): bool`. The host must choose permissions for Report, List, View, Synchronize and Delete. Default authorization denies all. Optional resource callbacks and query scopes further constrain rows; do not replace host row policy with a broad system enum grant.
 
-Persist Eloquent actors and pass them explicitly; their canonical storage is reloaded before policy evaluation. Non-Eloquent authenticatable providers remain responsible for their identity/freshness contract. Native Ownership is optional: unowned resources boot without it, while protected resources require exact registry/adoption and admitted scope. Missing/changed owner state, generation or source denies access even for retained models.
+Persist Eloquent actors and pass them explicitly; their canonical storage is reloaded before policy evaluation. Non-Eloquent authenticatable providers remain responsible for their identity/freshness contract. Use `TranslationResourceAuthorizer` (and Core's `SoftOwnership` where record-level ownership checks apply) to enforce access boundaries.
 
 ## Read provenance and synchronize a version
 
@@ -171,7 +171,7 @@ $title = app(ContentLocale::class)->withLocale(
 );
 ```
 
-Perform lazy iteration and projections that rely on the temporary locale inside the callback. `ContentLocale::get()` otherwise uses supported context, Laravel's supported app locale, then Core's catalog default; a model may further narrow its supported locales. The host chooses query/preference/session/cookie precedence; no package HTTP middleware is published. Native Ownership's context participant preserves/restores locale around its own scopes.
+Perform lazy iteration and projections that rely on the temporary locale inside the callback. `ContentLocale::get()` otherwise uses supported context, Laravel's supported app locale, then Core's catalog default; a model may further narrow its supported locales. The host chooses query/preference/session/cookie precedence; no package HTTP middleware is published.
 
 ## Diagnostics and verification
 
@@ -180,4 +180,4 @@ php artisan nvl:translatable:doctor --strict
 php artisan nvl:translatable:gather --json
 ```
 
-Doctor inspects registration/schema/Ownership readiness without adopting or rewriting storage. `nvl:translatable:gather` runs as `SystemActor::Background` and requires a host-bound `TranslationResourceAuthorizer` (or per-resource authorization callback) permitting `TranslationResourceAbility::Report` (catalog summaries) and `TranslationResourceAbility::List` (resource records); under the default deny-all authorizer it fails with actionable guidance. Test related/self strategies, exact/fallback/null reads, patch/replace, terminal self groups, opaque stale revisions, after-commit rollback, source connections and worker context restoration. Test adversarial loaded children, wrong resource keys and revoked principals. Measure batch query scaling with real pages while retaining fresh admission checks; no consumer authorization/schema cache is part of the contract.
+Doctor inspects registration and schema readiness without adopting or rewriting storage. `nvl:translatable:gather` runs as `SystemActor::Background` and requires a host-bound `TranslationResourceAuthorizer` (or per-resource authorization callback) permitting `TranslationResourceAbility::Report` (catalog summaries) and `TranslationResourceAbility::List` (resource records); under the default deny-all authorizer it fails with actionable guidance. Test related/self strategies, exact/fallback/null reads, patch/replace, terminal self groups, opaque stale revisions, after-commit rollback, source connections and worker context restoration. Test adversarial loaded children, wrong resource keys and revoked principals. Measure batch query scaling with real pages while retaining fresh admission checks; no consumer authorization/schema cache is part of the contract.

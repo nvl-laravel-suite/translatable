@@ -14,7 +14,7 @@
         "ext-ctype": "*",
         "ext-mbstring": "*",
         "laravel/framework": "^13.0",
-        "nvl/core": "^7.3.0",
+        "nvl/core": "^8.0",
         "php": "^8.4"
     },
     "autoload": {
@@ -31,7 +31,6 @@
         "larastan/larastan": "^3.10",
         "laravel/pint": "^1.27",
         "mockery/mockery": "^1.6",
-        "nvl/ownership": "^7.0",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",
         "pestphp/pest-plugin-laravel": "^4.0",
@@ -50,7 +49,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "7.x-dev"
+            "dev-main": "8.x-dev"
         },
         "laravel": {
             "providers": [
@@ -87,12 +86,6 @@
     },
     "minimum-stability": "stable",
     "prefer-stable": true,
-    "suggest": {
-        "nvl/ownership": "Adds optional model-declared ownership, isolation, adoption and captured worker contexts."
-    },
-    "conflict": {
-        "nvl/ownership": "<7.0 || >=8.0"
-    },
     "homepage": "https://github.com/nvl-laravel-suite/translatable",
     "authors": [
         {

@@ -20,14 +20,13 @@ use Nvl\Translatable\SelfTranslationDefinition;
  */
 final readonly class SelfTranslationStore
 {
-    /** Resolve the scoped domain ownership boundary. */
-    public function __construct(private TranslationOwnership $ownership) {}
+    public function __construct(private TranslationIdentityGuard $identityGuard) {}
 
     /**
      * Create or update one grouped locale row using a race-safe unique-key lookup.
      *
      * Callers must already hold an active transaction on `$owner->getConnection()`;
-     * otherwise `OwnershipViolation` is thrown. `TranslationWriter` opens that transaction automatically.
+     * otherwise `TranslatableException` is thrown. `TranslationWriter` opens that transaction automatically.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -137,32 +136,19 @@ final readonly class SelfTranslationStore
     public function rows(Model&SelfTranslatableModel $owner): Collection
     {
         $definition = $owner->translationDefinition();
-        $identity = $this->ownership->childAttributes($owner, $definition);
-        $group = $owner->translationResourceKey();
-        if ($identity !== []) {
-            if ($owner->isDirty([$owner->getKeyName(), $definition->groupKey, $definition->localeKey, 'owner_scope_key', 'owner_reference'])) {
-                throw $this->ownership->violation('Translation group identity cannot be changed in memory.');
-            }
-            $group = $owner->getConnection()->table($owner->getTable())
-                ->where($owner->getKeyName(), $owner->getRawOriginal($owner->getKeyName()))
-                ->value($definition->groupKey);
-            if (! $this->sameIdentity($group, $owner->getRawOriginal($definition->groupKey))) {
-                throw $this->ownership->violation('The canonical translation group identity has changed.');
-            }
-        }
-        $identity[$definition->groupKey] = $group;
+        $identity = [$definition->groupKey => $owner->translationResourceKey()];
         if ($owner->relationLoaded('translations')) {
             $rows = $owner->getRelation('translations');
             if ($rows instanceof Collection) {
                 foreach ($rows as $row) {
                     if ($row::class !== $owner::class || $row->getTable() !== $owner->getTable()
                         || $row->getConnection() !== $owner->getConnection()) {
-                        throw $this->ownership->violation('Loaded translations do not use canonical group storage.');
+                        throw new TranslatableException('Loaded translations do not use canonical group storage.');
                     }
                     foreach ($identity as $column => $value) {
-                        if (! $this->sameIdentity($row->getAttribute($column), $value)
-                            || ! $this->sameIdentity($row->getRawOriginal($column), $value)) {
-                            throw $this->ownership->violation('Loaded translations do not belong to the canonical group.');
+                        if (! $this->identityGuard->sameIdentity($row->getAttribute($column), $value)
+                            || ! $this->identityGuard->sameIdentity($row->getRawOriginal($column), $value)) {
+                            throw new TranslatableException('Loaded translations do not belong to the canonical group.');
                         }
                     }
                 }
@@ -170,7 +156,7 @@ final readonly class SelfTranslationStore
                 return $rows;
             }
         }
-        $query = $this->ownership->query($owner->newQuery(), $definition);
+        $query = $owner->newQuery();
         foreach ($identity as $column => $value) {
             $query->getQuery()->where($column, $value);
         }
@@ -197,14 +183,12 @@ final readonly class SelfTranslationStore
         }
 
         $identity = [
-            ...$this->ownership->childAttributes($canonicalOwner, $definition),
             $definition->groupKey => $canonicalOwner->translationResourceKey(),
             $definition->localeKey => $locale,
         ];
         $translation = Model::unguarded(
             fn (): Model => $this->firstOrCreate(
                 $canonicalOwner,
-                $definition,
                 $identity,
                 [...$shared, ...$attributes],
             ),
@@ -235,14 +219,10 @@ final readonly class SelfTranslationStore
      */
     private function firstOrCreate(
         Model&SelfTranslatableModel $owner,
-        SelfTranslationDefinition $definition,
         array $identity,
         array $values,
     ): Model {
-        $query = $this->ownership->query(
-            $owner->newQuery()->withoutGlobalScope(SoftDeletingScope::class),
-            $definition,
-        );
+        $query = $owner->newQuery()->withoutGlobalScope(SoftDeletingScope::class);
 
         if (($translation = $this->find($query, $identity)) instanceof Model) {
             return $translation;
@@ -250,28 +230,23 @@ final readonly class SelfTranslationStore
 
         try {
             return $owner->newQuery()->withSavepointIfNeeded(
-                function () use ($owner, $identity, $values): Model {
-                    return $this->ownership->create($owner::class, function (array $assignment) use ($owner, $identity, $values): Model {
-                        $translation = $owner->newInstance();
+                static function () use ($owner, $identity, $values): Model {
+                    $translation = $owner->newInstance();
 
-                        foreach ([...$values, ...$identity, ...$assignment] as $field => $value) {
-                            $translation->setAttribute($field, $value);
-                        }
+                    foreach ([...$values, ...$identity] as $field => $value) {
+                        $translation->setAttribute($field, $value);
+                    }
 
-                        if ($translation->saveOrFail() !== true) {
-                            throw new TranslatableException('A model observer interrupted saving the grouped translation row.');
-                        }
+                    if ($translation->saveOrFail() !== true) {
+                        throw new TranslatableException('A model observer interrupted saving the grouped translation row.');
+                    }
 
-                        return $translation;
-                    });
+                    return $translation;
                 },
             );
         } catch (UniqueConstraintViolationException $exception) {
             $translation = $this->find(
-                $this->ownership->query(
-                    $owner->newQuery()->withoutGlobalScope(SoftDeletingScope::class)->useWritePdo(),
-                    $definition,
-                ),
+                $owner->newQuery()->withoutGlobalScope(SoftDeletingScope::class)->useWritePdo(),
                 $identity,
             );
 
@@ -319,7 +294,7 @@ final readonly class SelfTranslationStore
         Model&SelfTranslatableModel $owner,
         SelfTranslationDefinition $definition,
     ): Model&SelfTranslatableModel {
-        $canonicalOwner = $this->ownership->lockOwner($owner, $definition);
+        $canonicalOwner = $this->identityGuard->lockOwner($owner, $definition);
 
         if (! $canonicalOwner instanceof SelfTranslatableModel) {
             throw new TranslatableException('The canonical self-translation owner is invalid.');
@@ -329,7 +304,7 @@ final readonly class SelfTranslationStore
     }
 
     /**
-     * Build the canonical tenant-local group query while retaining every ordinary scope.
+     * Build the canonical group query while retaining every ordinary scope.
      *
      * @return Builder<Model>
      */
@@ -337,23 +312,9 @@ final readonly class SelfTranslationStore
         Model&SelfTranslatableModel $owner,
         SelfTranslationDefinition $definition,
     ): Builder {
-        $query = $this->ownership->query($owner->newQuery(), $definition);
-        foreach ([
-            ...$this->ownership->childAttributes($owner, $definition),
-            $definition->groupKey => $owner->translationResourceKey(),
-        ] as $column => $value) {
-            $query->getQuery()->where($column, $value);
-        }
+        $query = $owner->newQuery();
+        $query->getQuery()->where($definition->groupKey, $owner->translationResourceKey());
 
         return $query;
-    }
-
-    /** Compare PDO scalar forms while keeping distinct textual keys distinct. */
-    private function sameIdentity(mixed $actual, mixed $expected): bool
-    {
-        return $actual === $expected
-            || ((is_int($actual) || is_string($actual))
-                && (is_int($expected) || is_string($expected))
-                && (string) $actual === (string) $expected);
     }
 }

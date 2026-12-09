@@ -11,7 +11,7 @@ use Nvl\Translatable\RelatedTranslationDefinition;
 use Nvl\Translatable\Services\RelatedTranslationStore;
 
 /**
- * Applies related-translation ownership after every removable scope and caller predicate.
+ * Applies related-translation owner constraints after every removable scope and caller predicate.
  *
  * @template TModel of Model
  *
@@ -76,7 +76,7 @@ final class TranslationRelationBuilder extends Builder
     {
         if (! $this->translationStore instanceof RelatedTranslationStore
             || ! $this->translationDefinition instanceof RelatedTranslationDefinition) {
-            throw new LogicException('Translation relation ownership is not configured.');
+            throw new LogicException('Translation relation guard is not configured.');
         }
         $this->translationOwnerIdentities = $this->translationStore->eagerOwnerIdentities($owners, $this->translationDefinition);
 
@@ -96,7 +96,7 @@ final class TranslationRelationBuilder extends Builder
     }
 
     /**
-     * Apply ordinary scopes first, then enforce the non-removable final ownership boundary.
+     * Apply ordinary scopes first, then enforce the non-removable final owner constraint.
      *
      * @return self<TModel>
      */
@@ -110,7 +110,7 @@ final class TranslationRelationBuilder extends Builder
         if (! $builder->translationStore instanceof RelatedTranslationStore
             || ! $builder->translationOwner instanceof Model
             || ! $builder->translationDefinition instanceof RelatedTranslationDefinition) {
-            throw new LogicException('Translation relation ownership is not configured.');
+            throw new LogicException('Translation relation guard is not configured.');
         }
         $identities = $builder->translationOwnerIdentities;
         if ($builder->translationOwner->exists) {

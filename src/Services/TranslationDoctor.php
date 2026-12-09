@@ -7,14 +7,11 @@ namespace Nvl\Translatable\Services;
 use Exception;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Schema\Builder;
 use Nvl\Support\Contracts\LocaleCatalog;
 use Nvl\Support\Locales\LocaleCatalogDiagnostics;
-use Nvl\Support\Ownership\Contracts\OwnershipReadiness;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 use Nvl\Translatable\Contracts\TranslatableModel;
 use Nvl\Translatable\Contracts\TranslatableResourceModel;
 use Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy;
@@ -40,9 +37,6 @@ final readonly class TranslationDoctor
     public function __construct(
         private Repository $config,
         private TranslationResourceRegistry $resources,
-        private TranslationOwnership $ownership,
-        private OwnershipResourceRegistry $ownershipResources,
-        private OwnershipReadiness $readiness,
         private LocaleCatalog $locales,
         private LocaleCatalogDiagnostics $localeDiagnostics,
     ) {}
@@ -250,7 +244,6 @@ final readonly class TranslationDoctor
         $schema = $model->getConnection()->getSchemaBuilder();
         $table = $model->getTable();
         $this->assertModelLocales($resource, $definition, $errors);
-        $partitionColumns = $this->ownershipColumns($resource, $model, $definition, $errors);
 
         if (! $schema->hasTable($table)) {
             $errors[] = "Resource [{$resource->key}] is missing table [{$table}].";
@@ -267,10 +260,7 @@ final readonly class TranslationDoctor
             $resource,
             $schema,
             $table,
-            array_values(array_unique([
-                ...$resourceColumns,
-                ...$this->ownershipSchemaColumns($definition, $partitionColumns),
-            ])),
+            array_values(array_unique($resourceColumns)),
             $errors,
         );
         $this->assertImmutableExclusions($resource, $definition, $errors);
@@ -281,7 +271,6 @@ final readonly class TranslationDoctor
                 $model,
                 $definition,
                 $schema,
-                $partitionColumns,
                 $errors,
             );
 
@@ -295,7 +284,6 @@ final readonly class TranslationDoctor
                 $model,
                 $definition,
                 $schema,
-                $partitionColumns,
                 $errors,
             );
         }
@@ -304,7 +292,6 @@ final readonly class TranslationDoctor
     /**
      * Inspect a related-row resource schema and connection invariants.
      *
-     * @param  list<string>  $partitionColumns
      * @param  list<string>  $errors
      */
     private function inspectRelatedResource(
@@ -312,7 +299,6 @@ final readonly class TranslationDoctor
         Model&TranslatableModel $model,
         RelatedTranslationDefinition $definition,
         Builder $ownerSchema,
-        array $partitionColumns,
         array &$errors,
     ): void {
         $translationModel = Relation::noConstraints(fn () => $model->translations()->getRelated());
@@ -324,20 +310,19 @@ final readonly class TranslationDoctor
         if (! $sameConnection) {
             $errors[] = "Resource [{$resource->key}] owner and translation models use different actual connections.";
         }
-        $this->inspectRelatedOwnership($resource, $model, $translationModel, $definition, $errors);
 
         $this->assertColumns(
             $resource,
             $ownerSchema,
             $model->getTable(),
-            [...$this->ownershipSchemaColumns($definition, $partitionColumns), $definition->ownerKey],
+            [$definition->ownerKey],
             $errors,
         );
         $this->assertUniqueIndex(
             $resource,
             $ownerSchema,
             $model->getTable(),
-            [...$partitionColumns, $definition->ownerKey],
+            [$definition->ownerKey],
             $errors,
         );
 
@@ -352,7 +337,6 @@ final readonly class TranslationDoctor
             $translationSchema,
             $translationTable,
             [
-                ...$this->ownershipSchemaColumns($definition, $partitionColumns),
                 $foreignKey,
                 $definition->localeKey,
                 ...$definition->fields,
@@ -363,7 +347,7 @@ final readonly class TranslationDoctor
             $resource,
             $translationSchema,
             $translationTable,
-            [...$partitionColumns, $foreignKey, $definition->localeKey],
+            [$foreignKey, $definition->localeKey],
             $errors,
         );
         $this->assertLocaleColumn(
@@ -374,9 +358,8 @@ final readonly class TranslationDoctor
             $errors,
         );
         $foreignKeys = $translationSchema->getForeignKeys($translationTable);
-        $nativePartition = $partitionColumns === ['owner_scope_key'] && $definition->ownershipResource !== null;
-        $foreignColumns = $nativePartition ? [$foreignKey] : [...$partitionColumns, $foreignKey];
-        $ownerColumns = $nativePartition ? [$definition->ownerKey] : [...$partitionColumns, $definition->ownerKey];
+        $foreignColumns = [$foreignKey];
+        $ownerColumns = [$definition->ownerKey];
         [$ownerNamespace, $ownerTable] = $ownerSchema->parseSchemaAndTable($model->getTable());
         $ownerConnection = $ownerSchema->getConnection();
         $ownerNamespace ??= $ownerConnection->getDriverName() === 'pgsql'
@@ -392,7 +375,6 @@ final readonly class TranslationDoctor
         $cascades = is_array($matchingForeignKey) && mb_strtolower((string) $matchingForeignKey['on_delete']) === 'cascade';
 
         $localeColumns = [$foreignKey, $definition->localeKey];
-        $scopedColumns = [...$partitionColumns, ...$localeColumns];
         $deletedAt = null;
         if ($definition->deletedRowPolicy === RelatedTranslationDeletedRowPolicy::KeepHistory) {
             $deletedAt = $this->deletedAtColumn($translationModel);
@@ -400,14 +382,11 @@ final readonly class TranslationDoctor
                 $errors[] = "Resource [{$resource->key}] uses the KeepHistory deleted-row policy and requires a soft-deleting translation model.";
             }
         }
-        if (! $this->hasIdentityIndex($translationSchema, $translationTable, $scopedColumns, $deletedAt)
-            && ! ($nativePartition && $sameConnection && $cascades
-                && $this->hasIdentityIndex($translationSchema, $translationTable, $localeColumns, $deletedAt)
-                && $this->hasUniqueIndex($ownerSchema, $model->getTable(), [$definition->ownerKey], requireComplete: true))) {
-            $this->reportMissingUniqueIndex($resource, $translationTable, $scopedColumns, $errors, $deletedAt);
+        if (! $this->hasIdentityIndex($translationSchema, $translationTable, $localeColumns, $deletedAt)) {
+            $this->reportMissingUniqueIndex($resource, $translationTable, $localeColumns, $errors, $deletedAt);
         }
         if ($deletedAt !== null) {
-            $this->rejectCompleteUniqueIndex($resource, $translationSchema, $translationTable, [$scopedColumns, $localeColumns], $errors);
+            $this->rejectCompleteUniqueIndex($resource, $translationSchema, $translationTable, [$localeColumns], $errors);
         }
 
         if (! is_array($matchingForeignKey)) {
@@ -420,66 +399,8 @@ final readonly class TranslationDoctor
     }
 
     /**
-     * Diagnose the related child registration, inherited parent, connection and adoption contract.
-     *
-     * @param  list<string>  $errors
-     */
-    private function inspectRelatedOwnership(
-        TranslationResourceDefinition $resource,
-        Model&TranslatableModel $owner,
-        Model $translation,
-        RelatedTranslationDefinition $definition,
-        array &$errors,
-    ): void {
-        if ($definition->ownershipResource === null) {
-            return;
-        }
-
-        try {
-            $registered = $this->ownershipResources->forModel($translation);
-            $canonical = new $registered->model;
-            if ($canonical::class !== $translation::class
-                || $canonical->getTable() !== $translation->getTable()
-                || $canonical->getConnection() !== $translation->getConnection()) {
-                $errors[] = "Resource [{$resource->key}] related translation ownership must register its exact model, table, and actual connection.";
-            }
-        } catch (Throwable $exception) {
-            $translationClass = $translation::class;
-            $errors[] = "Resource [{$resource->key}] related translation model [{$translationClass}] is not registered: {$exception->getMessage()}";
-
-            return;
-        }
-
-        if ($registered->ownership->strategy !== 'inherited'
-            || ! in_array($definition->ownershipResource, $registered->parents(), true)
-            || $registered->ownership->relation === null) {
-            $errors[] = "Resource [{$resource->key}] related translation ownership must inherit from [{$definition->ownershipResource}].";
-        } else {
-            try {
-                $relation = Relation::noConstraints(fn () => $canonical->{$registered->ownership->relation}());
-                $parent = $relation instanceof BelongsTo ? $relation->getRelated() : null;
-                if (! $parent instanceof Model
-                    || $parent::class !== $owner::class
-                    || $parent->getTable() !== $owner->getTable()
-                    || $parent->getConnection() !== $owner->getConnection()) {
-                    $errors[] = "Resource [{$resource->key}] related translation ownership must resolve its exact inherited parent.";
-                }
-            } catch (Throwable $exception) {
-                $errors[] = "Resource [{$resource->key}] related translation inherited parent is invalid: {$exception->getMessage()}";
-            }
-        }
-
-        try {
-            $this->readiness->assertActive($registered->key);
-        } catch (Throwable $exception) {
-            $errors[] = "Resource [{$resource->key}] related translation ownership adoption is incompatible: {$exception->getMessage()}";
-        }
-    }
-
-    /**
      * Inspect a self-row resource schema and logical-group uniqueness.
      *
-     * @param  list<string>  $partitionColumns
      * @param  list<string>  $errors
      */
     private function inspectSelfResource(
@@ -487,7 +408,6 @@ final readonly class TranslationDoctor
         Model&TranslatableResourceModel $model,
         SelfTranslationDefinition $definition,
         Builder $schema,
-        array $partitionColumns,
         array &$errors,
     ): void {
         $this->assertColumns(
@@ -497,7 +417,6 @@ final readonly class TranslationDoctor
             [
                 $definition->groupKey,
                 $definition->localeKey,
-                ...$this->ownershipSchemaColumns($definition, $partitionColumns),
                 ...$definition->fields,
                 ...$definition->sharedFields,
             ],
@@ -507,14 +426,14 @@ final readonly class TranslationDoctor
             $resource,
             $schema,
             $model->getTable(),
-            [...$partitionColumns, $definition->groupKey, $definition->localeKey],
+            [$definition->groupKey, $definition->localeKey],
             $errors,
         );
         $this->assertNonNullableColumns(
             $resource,
             $schema,
             $model->getTable(),
-            [...$partitionColumns, $definition->groupKey, $definition->localeKey],
+            [$definition->groupKey, $definition->localeKey],
             $errors,
         );
         $this->assertLocaleColumn(
@@ -524,68 +443,6 @@ final readonly class TranslationDoctor
             $definition->localeKey,
             $errors,
         );
-    }
-
-    /**
-     * Resolve declared ownership metadata and diagnose registration/adoption compatibility.
-     *
-     * @param  list<string>  $errors
-     * @return list<string>
-     */
-    private function ownershipColumns(
-        TranslationResourceDefinition $resource,
-        Model&TranslatableResourceModel $model,
-        TranslationDefinition $definition,
-        array &$errors,
-    ): array {
-        if ($definition->ownershipResource === null) {
-            try {
-                $this->ownership->assertOwner($model, $definition);
-            } catch (Throwable $exception) {
-                $errors[] = "Resource [{$resource->key}] unowned storage is incompatible with persisted ownership: {$exception->getMessage()}";
-            }
-
-            return [];
-        }
-
-        try {
-            $registered = $this->ownershipResources->get($definition->ownershipResource);
-            $canonical = new $registered->model;
-            if ($canonical::class !== $model::class
-                || $canonical->getTable() !== $model->getTable()
-                || $canonical->getConnection() !== $model->getConnection()) {
-                $errors[] = "Resource [{$resource->key}] ownership [{$definition->ownershipResource}] must register its exact model, table, and connection.";
-            }
-        } catch (Throwable $exception) {
-            $errors[] = "Resource [{$resource->key}] ownership [{$definition->ownershipResource}] is not registered: {$exception->getMessage()}";
-
-            return [];
-        }
-
-        try {
-            return $this->ownership->partitionColumns($definition);
-        } catch (Throwable $exception) {
-            $errors[] = "Resource [{$resource->key}] ownership adoption is incompatible: {$exception->getMessage()}";
-
-            return [];
-        }
-    }
-
-    /**
-     * Return native partition columns required by declared ownership storage.
-     *
-     * @param  list<string>  $partitionColumns
-     * @return list<string>
-     */
-    private function ownershipSchemaColumns(
-        TranslationDefinition $definition,
-        array $partitionColumns,
-    ): array {
-        if ($definition->ownershipResource === null || $partitionColumns === []) {
-            return [];
-        }
-
-        return $partitionColumns;
     }
 
     /**
@@ -602,7 +459,7 @@ final readonly class TranslationDoctor
         if ($definition instanceof SelfTranslationDefinition) {
             $mutable = [...$mutable, ...$definition->sharedFields];
         }
-        $structural = ['tenant_id', 'owner_scope_key', 'owner_reference', $definition->localeKey];
+        $structural = [$definition->localeKey];
         if ($definition instanceof SelfTranslationDefinition) {
             $structural[] = $definition->groupKey;
         }
@@ -861,9 +718,6 @@ final readonly class TranslationDoctor
         $metadata = collect($schema->getColumns($table))->keyBy('name');
 
         foreach ($columns as $column) {
-            if ($column === 'owner_scope_key') {
-                continue;
-            }
             $definition = $metadata->get($column);
 
             if (is_array($definition) && $definition['nullable']) {

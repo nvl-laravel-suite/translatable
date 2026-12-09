@@ -11,8 +11,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 use Nvl\Translatable\Contracts\TranslatableModel;
 use Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy;
 use Nvl\Translatable\Exceptions\TranslatableException;
@@ -25,18 +23,13 @@ use Nvl\Translatable\RelatedTranslationDefinition;
  */
 final readonly class RelatedTranslationStore
 {
-    /** Resolve the scoped domain ownership boundary. */
-    public function __construct(
-        private TranslationOwnership $ownership,
-        private OwnershipBoundary $boundary,
-        private OwnershipResourceRegistry $resources,
-    ) {}
+    public function __construct(private TranslationIdentityGuard $identityGuard) {}
 
     /**
      * Create or update one related translation row using a race-safe unique-key lookup.
      *
      * Callers must already hold an active transaction on `$owner->getConnection()`;
-     * otherwise `OwnershipViolation` is thrown. `TranslationWriter` opens that transaction automatically.
+     * otherwise `TranslatableException` is thrown. `TranslationWriter` opens that transaction automatically.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -85,7 +78,7 @@ final readonly class RelatedTranslationStore
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
         $locales = array_values(array_unique(array_map($definition->assertLocale(...), $locales)));
-        $query = $this->constrainOwnership(
+        $query = $this->constrainOwner(
             $canonicalOwner->translations(),
             $this->ownerIdentity($canonicalOwner, $definition),
         );
@@ -112,7 +105,7 @@ final readonly class RelatedTranslationStore
         $definition = $this->canonicalDefinition($owner, $definition);
         $canonicalOwner = $this->lockOwner($owner, $definition);
         $locale = $definition->assertLocale($locale);
-        $query = $this->constrainOwnership(
+        $query = $this->constrainOwner(
             $canonicalOwner->translations(),
             $this->ownerIdentity($canonicalOwner, $definition),
         );
@@ -171,11 +164,6 @@ final readonly class RelatedTranslationStore
             $definition = $owner->translationDefinition();
             $canonical = $this->translationModel($owner, $definition);
             $identities = $this->eagerOwnerIdentities($models, $definition);
-            if ($definition->ownershipResource === null) {
-                $this->ownership->assertUnownedModels([$canonical]);
-            } else {
-                $this->scopeQuery($canonical->newQuery(), $owner, $definition);
-            }
             foreach ($entries as $offset => $entry) {
                 $rows = $entry['owner']->getRelation('translations');
                 if (! $rows instanceof Collection) {
@@ -191,27 +179,13 @@ final readonly class RelatedTranslationStore
     }
 
     /**
-     * Admit canonical owner identity once for a related-row read operation.
+     * Resolve canonical owner identity for a related-row read operation.
      *
      * @return array<string, mixed>
      */
     public function ownerIdentity(Model $owner, RelatedTranslationDefinition $definition): array
     {
-        $attributes = $this->ownership->childAttributes($owner, $definition);
-        $key = $owner->getAttribute($definition->ownerKey);
-        if ($attributes !== []) {
-            if ($owner->isDirty([$owner->getKeyName(), $definition->ownerKey, 'owner_scope_key', 'owner_reference'])) {
-                throw $this->ownership->violation('Translation owner identity cannot be changed in memory.');
-            }
-            $key = $owner->getConnection()->table($owner->getTable())
-                ->where($owner->getKeyName(), $owner->getRawOriginal($owner->getKeyName()))
-                ->value($definition->ownerKey);
-            if (! $this->ownership->sameIdentity($definition->ownerKey, $key, $owner->getRawOriginal($definition->ownerKey))) {
-                throw $this->ownership->violation('The canonical translation owner identity has changed.');
-            }
-        }
-
-        return [$definition->foreignKey($owner->getTable()) => $key, ...$attributes];
+        return [$definition->foreignKey($owner->getTable()) => $owner->getAttribute($definition->ownerKey)];
     }
 
     /** @param array<int,Model> $owners
@@ -219,32 +193,43 @@ final readonly class RelatedTranslationStore
      */
     public function eagerOwnerIdentities(array $owners, RelatedTranslationDefinition $definition): array
     {
-        return $this->ownership->eagerOwnerIdentities($owners, $definition) ?? array_values(array_map(fn (Model $owner): array => $this->ownerIdentity($owner, $definition), $owners));
+        if ($owners === []) {
+            return [];
+        }
+
+        $canonical = $owners[0];
+        $identities = [];
+        foreach ($owners as $owner) {
+            $key = $owner->getRawOriginal($definition->ownerKey);
+            if ($owner::class !== $canonical::class || $owner->getTable() !== $canonical->getTable()
+                || $owner->getConnection() !== $canonical->getConnection() || ! $owner->exists
+                || (! is_int($key) && ! is_string($key))
+                || $owner->isDirty([$owner->getKeyName(), $definition->ownerKey])) {
+                throw new TranslatableException('Eager translations require unchanged canonical owner identities.');
+            }
+            $identities[] = [$definition->foreignKey($owner->getTable()) => $key];
+        }
+
+        return $identities;
     }
 
     /**
-     * Validate all loaded children against one admitted canonical owner in memory.
+     * Validate all loaded children against one canonical owner in memory.
      *
      * @param  Collection<int, Model>  $rows
      */
     public function assertRows(Model $owner, RelatedTranslationDefinition $definition, Collection $rows): void
     {
         $canonical = $this->translationModel($owner, $definition);
-        if ($definition->ownershipResource === null) {
-            $this->ownership->assertUnownedModels([$owner, $canonical]);
-            if ($owner->isDirty([$owner->getKeyName(), $definition->ownerKey])) {
-                throw $this->ownership->violation('Loaded translation owner identity cannot be changed in memory.');
-            }
-            $identity = [$definition->foreignKey($owner->getTable()) => $owner->getAttribute($definition->ownerKey)];
-        } else {
-            $identity = $this->ownerIdentity($owner, $definition);
-            $this->scopeQuery($canonical->newQuery(), $owner, $definition);
+        if ($owner->isDirty([$owner->getKeyName(), $definition->ownerKey])) {
+            throw new TranslatableException('Loaded translation owner identity cannot be changed in memory.');
         }
+        $identity = [$definition->foreignKey($owner->getTable()) => $owner->getAttribute($definition->ownerKey)];
         $this->assertRelatedRows($canonical, $rows, $identity);
     }
 
     /**
-     * Admit actual child storage and correlate every child to its canonical owner partition.
+     * Verify related translation storage shares the owner connection.
      *
      * @template T of Model
      *
@@ -254,35 +239,8 @@ final readonly class RelatedTranslationStore
     public function scopeQuery(Builder $query, Model $owner, RelatedTranslationDefinition $definition): Builder
     {
         if ($query->getQuery()->getConnection() !== $owner->getConnection()) {
-            throw $this->ownership->violation('Translation relations require the same actual source connection.');
+            throw new TranslatableException('Translation relations require the same actual source connection.');
         }
-        if ($definition->ownershipResource === null) {
-            $this->ownership->assertUnownedModels([$owner, $query->getModel()]);
-
-            return $query;
-        }
-        $canonical = new $definition->translationModel;
-        if ($query->getModel()::class !== $canonical::class || $query->getModel()->getTable() !== $canonical->getTable()
-            || $query->getQuery()->from !== $canonical->getTable()
-            || $query->getQuery()->getConnection() !== $owner->getConnection()) {
-            throw $this->ownership->violation('Translation relations require canonical owner storage.');
-        }
-        $childResource = $this->resources->forModel($canonical);
-        if ($childResource->ownership->strategy !== 'inherited'
-            || ! in_array($definition->ownershipResource, $childResource->parents(), true)) {
-            throw $this->ownership->violation('Related translation storage must inherit from its canonical owner resource.');
-        }
-        $this->boundary->query($query, $childResource->key);
-        $owners = $this->ownership->query(
-            $owner->newQuery()->withoutGlobalScope(SoftDeletingScope::class),
-            $definition,
-        );
-        $owners->select($owner->qualifyColumn($definition->ownerKey));
-        $owners->whereColumn($owner->qualifyColumn($definition->ownerKey), $query->qualifyColumn($definition->foreignKey($owner->getTable())));
-        foreach ($this->ownership->partitionColumns($definition) as $column) {
-            $owners->whereColumn($owner->qualifyColumn($column), $query->qualifyColumn($column));
-        }
-        $query->whereExists($owners->toBase());
 
         return $query;
     }
@@ -295,7 +253,7 @@ final readonly class RelatedTranslationStore
             $canonical->setConnection($owner->getConnectionName());
         }
         if ($canonical->getConnection() !== $owner->getConnection()) {
-            throw $this->ownership->violation('Translation relations require the same actual source connection.');
+            throw new TranslatableException('Translation relations require the same actual source connection.');
         }
 
         return $canonical;
@@ -311,12 +269,12 @@ final readonly class RelatedTranslationStore
         foreach ($rows as $row) {
             if ($row::class !== $canonical::class || $row->getTable() !== $canonical->getTable()
                 || $row->getConnection() !== $canonical->getConnection()) {
-                throw $this->ownership->violation('Loaded translations do not use canonical related storage.');
+                throw new TranslatableException('Loaded translations do not use canonical related storage.');
             }
             foreach ($identity as $column => $value) {
-                if (! $this->ownership->sameIdentity($column, $row->getAttribute($column), $value)
-                    || ! $this->ownership->sameIdentity($column, $row->getRawOriginal($column), $value)) {
-                    throw $this->ownership->violation('Loaded translations do not belong to the canonical owner.');
+                if (! $this->identityGuard->sameIdentity($row->getAttribute($column), $value)
+                    || ! $this->identityGuard->sameIdentity($row->getRawOriginal($column), $value)) {
+                    throw new TranslatableException('Loaded translations do not belong to the canonical owner.');
                 }
             }
         }
@@ -388,20 +346,18 @@ final readonly class RelatedTranslationStore
 
         try {
             return $relation->getQuery()->withSavepointIfNeeded(
-                function () use ($relation, $identity, $values): Model {
-                    return $this->ownership->create($relation->getRelated()::class, function (array $assignment) use ($relation, $identity, $values): Model {
-                        $translation = $relation->make();
+                static function () use ($relation, $identity, $values): Model {
+                    $translation = $relation->make();
 
-                        foreach ([...$values, ...$identity, ...$assignment] as $field => $value) {
-                            $translation->setAttribute($field, $value);
-                        }
+                    foreach ([...$values, ...$identity] as $field => $value) {
+                        $translation->setAttribute($field, $value);
+                    }
 
-                        if ($translation->saveOrFail() !== true) {
-                            throw new TranslatableException('A model observer interrupted saving the translation row.');
-                        }
+                    if ($translation->saveOrFail() !== true) {
+                        throw new TranslatableException('A model observer interrupted saving the translation row.');
+                    }
 
-                        return $translation;
-                    });
+                    return $translation;
                 },
             );
         } catch (UniqueConstraintViolationException $exception) {
@@ -542,7 +498,7 @@ final readonly class RelatedTranslationStore
         Model&TranslatableModel $owner,
         RelatedTranslationDefinition $definition,
     ): Model&TranslatableModel {
-        $canonicalOwner = $this->ownership->lockOwner($owner, $definition);
+        $canonicalOwner = $this->identityGuard->lockOwner($owner, $definition);
 
         if (! $canonicalOwner instanceof TranslatableModel) {
             throw new TranslatableException('The canonical related translation owner is invalid.');
@@ -552,13 +508,13 @@ final readonly class RelatedTranslationStore
     }
 
     /**
-     * Apply the exact canonical owner foreign key and ownership columns.
+     * Apply the exact canonical owner foreign key columns.
      *
      * @param  HasMany<Model, *>  $relation
      * @param  array<string, mixed>  $identity
      * @return HasMany<Model, *>
      */
-    private function constrainOwnership(HasMany $relation, array $identity): HasMany
+    private function constrainOwner(HasMany $relation, array $identity): HasMany
     {
         foreach ($identity as $column => $value) {
             $relation->getQuery()->getQuery()->where($column, $value);

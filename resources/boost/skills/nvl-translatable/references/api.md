@@ -227,9 +227,8 @@ public static function tryFrom(string|int $value): ?static
 ## Nvl\Translatable\Events\TranslationResourceLocaleDeleted
 
 ```text
-final readonly class Nvl\Translatable\Events\TranslationResourceLocaleDeleted implements Nvl\Support\Contracts\DomainEvent, Nvl\Support\Ownership\Contracts\OwnershipQueuedJob
+final readonly class Nvl\Translatable\Events\TranslationResourceLocaleDeleted implements Nvl\Support\Contracts\DomainEvent
 public function __construct(string $resource, string $ownerType, int|string $ownerId, string $locale, string $actorType, int|string $actorId, string $previousVersion, string $version, int $schemaVersion=1): mixed
-public function ownershipJobEnvelope(): Nvl\Support\Ownership\ValueObjects\OwnershipJobEnvelope
 public function schemaVersion(): int
 public readonly int|string $actorId
 public readonly string $actorType
@@ -245,10 +244,9 @@ public readonly string $version
 ## Nvl\Translatable\Events\TranslationResourceSynced
 
 ```text
-final readonly class Nvl\Translatable\Events\TranslationResourceSynced implements Nvl\Support\Contracts\DomainEvent, Nvl\Support\Ownership\Contracts\OwnershipQueuedJob
+final readonly class Nvl\Translatable\Events\TranslationResourceSynced implements Nvl\Support\Contracts\DomainEvent
 public function __construct(string $resource, string $ownerType, int|string $ownerId, array $locales, Nvl\Translatable\Enums\TranslationSyncMode $mode, string $actorType, int|string $actorId, string $previousVersion, string $version, int $schemaVersion=1): mixed
 @param list<string> $locales
-public function ownershipJobEnvelope(): Nvl\Support\Ownership\ValueObjects\OwnershipJobEnvelope
 public function schemaVersion(): int
 public readonly int|string $actorId
 public readonly string $actorType
@@ -361,7 +359,7 @@ public static function unknown(string $key, array $registered): self
 
 ```text
 final readonly class Nvl\Translatable\RelatedTranslationDefinition extends Nvl\Translatable\TranslationDefinition
-public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, ?string $ownershipResource=null, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Restore, bool $cacheResolvedValues=false): mixed
+public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Restore, bool $cacheResolvedValues=false): mixed
 @param class-string<Model> $translationModel
 resolved @param class-string<Illuminate\Database\Eloquent\Model> $translationModel
 @param list<string> $fields
@@ -399,7 +397,6 @@ public readonly ?array $locales
 @param (list<string> | null) $locales
 public readonly Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy
 public readonly string $ownerKey
-public readonly ?string $ownershipResource
 public readonly string $translationModel
 @param class-string<Model> $translationModel
 resolved @param class-string<Illuminate\Database\Eloquent\Model> $translationModel
@@ -501,7 +498,7 @@ resolved @method static Illuminate\Database\Eloquent\Builder<Nvl\Translatable\Se
 
 ```text
 final readonly class Nvl\Translatable\SelfTranslationDefinition extends Nvl\Translatable\TranslationDefinition
-public function __construct(string $groupKey, array $fields, array $sharedFields=[], string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, bool $allowDeletingLastTranslation=false, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, ?string $ownershipResource=null): mixed
+public function __construct(string $groupKey, array $fields, array $sharedFields=[], string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, bool $allowDeletingLastTranslation=false, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
 @param list<string> $fields
 @param list<string> $sharedFields
 @param (list<string> | null) $locales
@@ -535,7 +532,6 @@ public readonly string $localeKey
 public readonly ?array $locales
 @param (list<string> | null) $locales
 public readonly Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy
-public readonly ?string $ownershipResource
 public readonly array $sharedFields
 @param list<string> $sharedFields
 ```
@@ -587,7 +583,7 @@ public function supports(string $locale): bool
 
 ```text
 final readonly class Nvl\Translatable\Services\RelatedTranslationStore
-public function __construct(Nvl\Translatable\Services\TranslationOwnership $ownership, Nvl\Support\Ownership\Contracts\OwnershipBoundary $boundary, Nvl\Support\Ownership\Services\OwnershipResourceRegistry $resources): mixed
+public function __construct(Nvl\Translatable\Services\TranslationIdentityGuard $identityGuard): mixed
 public function assertRows(Illuminate\Database\Eloquent\Model $owner, Nvl\Translatable\RelatedTranslationDefinition $definition, Illuminate\Database\Eloquent\Collection $rows): void
 @param Collection<int, Model> $rows
 resolved @param Illuminate\Database\Eloquent\Collection<int, Illuminate\Database\Eloquent\Model> $rows
@@ -623,7 +619,7 @@ public function upsert(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contr
 
 ```text
 final readonly class Nvl\Translatable\Services\SelfTranslationStore
-public function __construct(Nvl\Translatable\Services\TranslationOwnership $ownership): mixed
+public function __construct(Nvl\Translatable\Services\TranslationIdentityGuard $identityGuard): mixed
 public function delete(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\SelfTranslatableModel $owner, Nvl\Translatable\SelfTranslationDefinition $definition, string $locale): bool
 public function deleteExcept(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\SelfTranslatableModel $owner, Nvl\Translatable\SelfTranslationDefinition $definition, array $locales): void
 @param list<string> $locales
@@ -657,7 +653,7 @@ resolved @param Illuminate\Support\Collection<int, Illuminate\Database\Eloquent\
 
 ```text
 final readonly class Nvl\Translatable\Services\TranslationResourceGatherer
-public function __construct(Nvl\Translatable\Services\TranslationResourceRegistry $resources, Nvl\Support\Contracts\LocaleCatalog $locales, Nvl\Translatable\Services\TranslationResourceAuthorization $authorization, Nvl\Translatable\Services\TranslationResourceVersioner $versioner, Nvl\Translatable\Services\TranslationResourceLocator $locator, Nvl\Translatable\Services\TranslationOwnership $ownership, Nvl\Support\Ownership\Services\OwnershipResourceRegistry $ownershipResources, Nvl\Support\Ownership\Contracts\OwnershipContext $ownershipContext, Nvl\Support\Events\DomainEventDispatcher $domainEvents, ?Nvl\Support\Contracts\TextMatcher $textMatcher=null): mixed
+public function __construct(Nvl\Translatable\Services\TranslationResourceRegistry $resources, Nvl\Support\Contracts\LocaleCatalog $locales, Nvl\Translatable\Services\TranslationResourceAuthorization $authorization, Nvl\Translatable\Services\TranslationResourceVersioner $versioner, Nvl\Translatable\Services\TranslationResourceLocator $locator, Nvl\Support\Events\DomainEventDispatcher $domainEvents, ?Nvl\Support\Contracts\TextMatcher $textMatcher=null): mixed
 public function find(string $resourceKey, int|string $id, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor): array
 @return ResourceRecord
 resolved @return array{resource: string, id: (int | string), label: string, attributes: array<string, mixed>, translations: array<string, array<string, mixed>>, translatedLocales: list<string>, missingLocales: list<string>, version: string}
@@ -700,7 +696,7 @@ resolved @param (Closure(Illuminate\Database\Eloquent\Builder<Illuminate\Databas
 
 ```text
 final class Nvl\Translatable\Services\TranslationResourceVersioner
-public function __construct(Nvl\Translatable\Services\TranslationOwnership $ownership, Nvl\Translatable\Services\TranslationResourceLocator $locator): mixed
+public function __construct(Nvl\Translatable\Services\TranslationIdentityGuard $identityGuard, Nvl\Translatable\Services\TranslationResourceLocator $locator): mixed
 public function emptySelfGroupVersion(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\SelfTranslatableModel $owner): string
 public function version(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\TranslatableResourceModel $owner): string
 ```
@@ -709,7 +705,7 @@ public function version(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Cont
 
 ```text
 final readonly class Nvl\Translatable\Services\TranslationWriter
-public function __construct(Nvl\Support\Contracts\LocaleCatalog $locales, Nvl\Translatable\Services\RelatedTranslationStore $relatedStore, Nvl\Translatable\Services\SelfTranslationStore $selfStore, Nvl\Translatable\Services\TranslationPayloadValidator $payloadValidator, Nvl\Translatable\Services\TranslationOwnership $ownership, Nvl\Translatable\Services\TranslationResourceRegistry $resources, Nvl\Translatable\Services\TranslationResourceAuthorization $authorization, Nvl\Translatable\Services\TranslationResourceVersioner $versioner, Nvl\Translatable\Services\TranslationResourceLocator $locator, Illuminate\Contracts\Config\Repository $config, Nvl\Support\Events\DomainEventDispatcher $domainEvents): mixed
+public function __construct(Nvl\Support\Contracts\LocaleCatalog $locales, Nvl\Translatable\Services\RelatedTranslationStore $relatedStore, Nvl\Translatable\Services\SelfTranslationStore $selfStore, Nvl\Translatable\Services\TranslationPayloadValidator $payloadValidator, Nvl\Translatable\Services\TranslationIdentityGuard $identityGuard, Nvl\Translatable\Services\TranslationResourceRegistry $resources, Nvl\Translatable\Services\TranslationResourceAuthorization $authorization, Nvl\Translatable\Services\TranslationResourceVersioner $versioner, Nvl\Translatable\Services\TranslationResourceLocator $locator, Illuminate\Contracts\Config\Repository $config, Nvl\Support\Events\DomainEventDispatcher $domainEvents): mixed
 public function deleteLocale(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\TranslatableResourceModel $owner, string $locale, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, string $expectedVersion, ?string $resourceKey=null): bool
 public function sync(Illuminate\Database\Eloquent\Model&Nvl\Translatable\Contracts\TranslatableResourceModel $owner, array $translations, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, string $expectedVersion, Nvl\Translatable\Enums\TranslationSyncMode $mode=\Nvl\Translatable\Enums\TranslationSyncMode::Patch, ?string $resourceKey=null): Illuminate\Database\Eloquent\Model
 @param array<string, array<string, mixed>> $translations
@@ -804,7 +800,7 @@ resolved @property-read Illuminate\Database\Eloquent\Collection<int, Illuminate\
 
 ```text
 abstract readonly class Nvl\Translatable\TranslationDefinition
-public function __construct(array $fields, string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, ?string $ownershipResource=null): mixed
+public function __construct(array $fields, string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
 @param list<string> $fields
 @param (list<string> | null) $locales
 @param list<string> $fallbackLocales
@@ -834,7 +830,6 @@ public readonly string $localeKey
 public readonly ?array $locales
 @param (list<string> | null) $locales
 public readonly Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy
-public readonly ?string $ownershipResource
 ```
 
 ## Nvl\Translatable\TranslationResolution

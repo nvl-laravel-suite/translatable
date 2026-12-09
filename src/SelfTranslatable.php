@@ -15,7 +15,6 @@ use Nvl\Translatable\Exceptions\InvalidLocaleException;
 use Nvl\Translatable\Exceptions\TranslatableException;
 use Nvl\Translatable\Services\ContentLocale;
 use Nvl\Translatable\Services\SelfTranslationStore;
-use Nvl\Translatable\Services\TranslationOwnership;
 use Nvl\Translatable\Services\TranslationResolver;
 
 /**
@@ -161,15 +160,11 @@ trait SelfTranslatable
         }
 
         if ($model->isDirty([
-            'tenant_id',
-            'ownership_key',
-            'owner_scope_key',
-            'owner_reference',
             $definition->groupKey,
             $definition->localeKey,
         ])) {
             throw new TranslatableException(
-                'Self-translation ownership, group, and locale columns are immutable after creation.',
+                'Self-translation group and locale columns are immutable after creation.',
             );
         }
     }
@@ -214,12 +209,10 @@ trait SelfTranslatable
         $table = $this->getTable();
         $groupKey = $definition->groupKey;
         $localeKey = $definition->localeKey;
-        $ownership = app(TranslationOwnership::class);
-        $query = $ownership->query($query, $definition);
         if ($this->buildingLocaleCandidates) {
             return $query;
         }
-        $identityColumns = [...$ownership->partitionColumns($definition), $groupKey];
+        $identityColumns = [$groupKey];
         $this->buildingLocaleCandidates = true;
         try {
             $visibleRows = (clone $query)
@@ -293,7 +286,6 @@ trait SelfTranslatable
     public function scopeTranslationGroup(Builder $query, int|string $groupValue): Builder
     {
         $definition = $this->translationDefinition();
-        $query = app(TranslationOwnership::class)->query($query, $definition);
         $query->getQuery()->where($definition->groupKey, $groupValue);
 
         return $query;
@@ -321,7 +313,7 @@ trait SelfTranslatable
         int|string|null $groupValue = null,
     ): Builder {
         if ($groupValue === null) {
-            return app(TranslationOwnership::class)->query($query, $this->translationDefinition());
+            return $query;
         }
 
         return $this->scopeTranslationGroup($query, $groupValue);
@@ -535,7 +527,7 @@ trait SelfTranslatable
             );
         }
 
-        return app(TranslationOwnership::class)->query($query, $definition)
+        return $query
             ->where($definition->localeKey, $resolvedLocale)
             ->where($field, $normalizedOperator, $value);
     }
@@ -555,7 +547,7 @@ trait SelfTranslatable
         $definition->assertTranslatableField($field);
         $resolvedLocale = $definition->assertLocale($locale ?? $this->getCurrentLocale());
 
-        return app(TranslationOwnership::class)->query($query, $definition)
+        return $query
             ->where($definition->localeKey, $resolvedLocale)
             ->whereNull($field);
     }
@@ -575,7 +567,7 @@ trait SelfTranslatable
         $definition->assertTranslatableField($field);
         $resolvedLocale = $definition->assertLocale($locale ?? $this->getCurrentLocale());
 
-        return app(TranslationOwnership::class)->query($query, $definition)
+        return $query
             ->where($definition->localeKey, $resolvedLocale)
             ->whereNotNull($field);
     }

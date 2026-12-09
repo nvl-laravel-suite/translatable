@@ -38,7 +38,6 @@ final readonly class RelatedTranslationDefinition extends TranslationDefinition
         array $fallbackLocales = [],
         ?bool $fallbackOnNull = null,
         TranslationMutationPolicy $mutationPolicy = TranslationMutationPolicy::Direct,
-        ?string $ownershipResource = null,
         public RelatedTranslationDeletedRowPolicy $deletedRowPolicy = RelatedTranslationDeletedRowPolicy::Restore,
         public bool $cacheResolvedValues = false,
     ) {
@@ -50,7 +49,6 @@ final readonly class RelatedTranslationDefinition extends TranslationDefinition
             fallbackLocales: $fallbackLocales,
             fallbackOnNull: $fallbackOnNull,
             mutationPolicy: $mutationPolicy,
-            ownershipResource: $ownershipResource,
         );
 
         $this->assertColumn($this->ownerKey, 'owner key');

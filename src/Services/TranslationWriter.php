@@ -42,7 +42,7 @@ final readonly class TranslationWriter
         private RelatedTranslationStore $relatedStore,
         private SelfTranslationStore $selfStore,
         private TranslationPayloadValidator $payloadValidator,
-        private TranslationOwnership $ownership,
+        private TranslationIdentityGuard $identityGuard,
         private TranslationResourceRegistry $resources,
         private TranslationResourceAuthorization $authorization,
         private TranslationResourceVersioner $versioner,
@@ -71,7 +71,7 @@ final readonly class TranslationWriter
 
         try {
             return $owner->getConnection()->transaction(function () use ($owner, $translations, $actor, $expectedVersion, $mode, $resource): Model {
-                $this->ownership->lockOwner($owner, $owner->translationDefinition());
+                $this->identityGuard->lockOwner($owner, $owner->translationDefinition());
                 $record = $this->locator->lock($resource, $owner->translationResourceKey());
                 $this->authorization->authorize($actor, TranslationResourceAbility::Synchronize, $resource, $record);
                 $this->assertDirectMutation($record, $resource->key);
@@ -135,7 +135,7 @@ final readonly class TranslationWriter
 
         try {
             return $owner->getConnection()->transaction(function () use ($owner, $locale, $actor, $expectedVersion, $resource): bool {
-                $this->ownership->lockOwner($owner, $owner->translationDefinition());
+                $this->identityGuard->lockOwner($owner, $owner->translationDefinition());
                 $record = $this->locator->lock($resource, $owner->translationResourceKey());
                 $this->authorization->authorize($actor, TranslationResourceAbility::Delete, $resource, $record);
                 $this->assertDirectMutation($record, $resource->key);

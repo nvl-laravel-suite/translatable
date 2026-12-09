@@ -11,10 +11,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Nvl\Support\Contracts\TextMatcher;
 use Nvl\Support\Enums\SystemActor;
-use Nvl\Support\Ownership\Exceptions\OwnershipSchemaNotReady;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
-use Nvl\Support\Ownership\Services\OwnershipStorageProbes;
-use Nvl\Support\Ownership\Services\OwnershipStorageTables;
 use Nvl\Translatable\Enums\TranslationFallbackPolicy;
 use Nvl\Translatable\Enums\TranslationMutationPolicy;
 use Nvl\Translatable\Enums\TranslationSyncMode;
@@ -26,7 +22,6 @@ use Nvl\Translatable\RelatedTranslationDefinition;
 use Nvl\Translatable\SelfTranslationDefinition;
 use Nvl\Translatable\Services\ContentLocale;
 use Nvl\Translatable\Services\RelatedTranslationStore;
-use Nvl\Translatable\Services\TranslationOwnership;
 use Nvl\Translatable\Services\TranslationResourceRegistry;
 use Nvl\Translatable\Services\TranslationResourceVersioner;
 use Nvl\Translatable\Services\TranslationWriter;
@@ -230,7 +225,7 @@ test('it admits loaded related rows when the driver returns integer keys as nume
 
         $row->setRawAttributes([...$row->getAttributes(), 'test_translatable_model_id' => '0'.$model->id], true);
 
-        expect(fn () => $loaded->translated('name', 'en'))->toThrow(OwnershipViolation::class);
+        expect(fn () => $loaded->translated('name', 'en'))->toThrow(TranslatableException::class);
     } finally {
         $pdo->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
     }
@@ -453,7 +448,7 @@ test('related locale batches require the actual owner transaction before writing
     $owner = TestTranslatableModel::create(['slug' => 'batch-transaction']);
 
     expect(fn () => app(RelatedTranslationStore::class)->upsertMany($owner, $owner->translationDefinition(), ['en' => ['name' => 'Rejected']]))
-        ->toThrow(OwnershipViolation::class)
+        ->toThrow(TranslatableException::class)
         ->and($owner->translations()->count())->toBe(0);
 });
 
@@ -499,8 +494,6 @@ test('it eager loads translated rows in bounded queries without probing storage 
         $writer->sync($model, ['en' => ['name' => "Name {$index}"]], SystemActor::Background, app(TranslationResourceVersioner::class)->version($model));
     };
     $measure = static function (): array {
-        $owner = new TestTranslatableModel;
-        app(TranslationOwnership::class)->assertOwner($owner, $owner->translationDefinition());
         $catalog = DB::getDriverName() === 'sqlite' ? 'sqlite_master' : 'information_schema.tables';
         $translationTable = DB::connection()->getQueryGrammar()->wrapTable('test_translatable_models_i18n');
         DB::flushQueryLog();
@@ -539,31 +532,6 @@ test('it eager loads translated rows in bounded queries without probing storage 
         ->and($populated['total'] - $single['total'])->toBeLessThanOrEqual(24 * 3);
 });
 
-test('it admits loaded related storage once per request and rejects later adoption in the next request', function (): void {
-    $model = TestTranslatableModel::create(['slug' => 'read-admission']);
-    app(TranslationWriter::class)->sync($model, ['en' => ['name' => 'Name']], SystemActor::Background, app(TranslationResourceVersioner::class)->version($model));
-    $model->load('translations');
-    DB::flushQueryLog();
-    DB::enableQueryLog();
-    expect($model->translations->sole()->name)->toBe('Name');
-    $catalog = DB::getDriverName() === 'sqlite' ? 'sqlite_master' : 'information_schema.tables';
-    $probes = array_filter(array_column(DB::getQueryLog(), 'query'), static fn (string $query): bool => str_contains($query, $catalog));
-    DB::disableQueryLog();
-    expect($probes)->toHaveCount(0);
-
-    Schema::create(OwnershipStorageTables::Markers, static function (Blueprint $table): void {
-        $table->string('resource');
-        $table->string('physical_table');
-    });
-    try {
-        DB::table(OwnershipStorageTables::Markers)->insert(['resource' => 'tests.claimed', 'physical_table' => $model->getTable()]);
-        app(OwnershipStorageProbes::class)->forget();
-        expect(fn () => $model->translations)->toThrow(OwnershipSchemaNotReady::class);
-    } finally {
-        Schema::dropIfExists(OwnershipStorageTables::Markers);
-    }
-});
-
 test('it validates loaded translation batches with constant fresh storage probes', function (): void {
     $writer = app(TranslationWriter::class);
     foreach (range(1, 25) as $index) {
@@ -589,7 +557,7 @@ test('it validates loaded translation batches with constant fresh storage probes
         ->and($batchQueries)->toBe($singleQueries)->toBeLessThanOrEqual(2);
 
     $models[0]->setRelation('translations', $models[1]->getRelation('translations'));
-    expect(fn () => $store->rowsForOwners($models))->toThrow(OwnershipViolation::class)
+    expect(fn () => $store->rowsForOwners($models))->toThrow(TranslatableException::class)
         ->and($store->rowsForOwners([]))->toBe([]);
 });
 
@@ -695,7 +663,6 @@ test('native definitions retain explicit fallback and mutation policies', functi
 test('it resolves all fields from one admitted translation collection', function (): void {
     $owner = TestTranslatableModel::create(['slug' => 'one-collection']);
     app(TranslationWriter::class)->sync($owner, ['en' => ['name' => 'Name', 'description' => 'Description']], SystemActor::Background, app(TranslationResourceVersioner::class)->version($owner));
-    app(TranslationOwnership::class)->assertOwner($owner, $owner->translationDefinition());
     $owner->unsetRelation('translations');
     DB::flushQueryLog();
     DB::enableQueryLog();

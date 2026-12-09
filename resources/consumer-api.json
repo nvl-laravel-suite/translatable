@@ -219,7 +219,6 @@
             "file": "src/Events/TranslationResourceLocaleDeleted.php",
             "methods": [
                 "__construct",
-                "ownershipJobEnvelope",
                 "schemaVersion"
             ],
             "properties": [
@@ -240,7 +239,6 @@
             "file": "src/Events/TranslationResourceSynced.php",
             "methods": [
                 "__construct",
-                "ownershipJobEnvelope",
                 "schemaVersion"
             ],
             "properties": [
@@ -374,7 +372,6 @@
                 "locales",
                 "mutationPolicy",
                 "ownerKey",
-                "ownershipResource",
                 "translationModel"
             ],
             "constants": []
@@ -451,7 +448,6 @@
                 "localeKey",
                 "locales",
                 "mutationPolicy",
-                "ownershipResource",
                 "sharedFields"
             ],
             "constants": []
@@ -656,8 +652,7 @@
                 "fields",
                 "localeKey",
                 "locales",
-                "mutationPolicy",
-                "ownershipResource"
+                "mutationPolicy"
             ],
             "constants": []
         },

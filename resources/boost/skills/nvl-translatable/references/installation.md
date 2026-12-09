@@ -57,12 +57,6 @@ These commands are registered by Composer-discovered package providers. Feature-
 - `php artisan nvl:translatable:gather --help`
 - `php artisan nvl:translatable:doctor --help`
 
-## Optional packages
-
-Installing an optional library does not grant a policy decision or automatically enable an integration. The manifest suggests:
-
-- `nvl/ownership`: Adds optional model-declared ownership, isolation, adoption and captured worker contexts.
-
 ## Verify the consumer
 
 Use the package-specific checks in [usage](usage.md), verify required host bindings and run the affected consumer tests. Publishing files is not application or production certification. Preserve the documented explicit actor, revision, owner, locale and outer-commit requirements when adapting HTTP, CLI or jobs.

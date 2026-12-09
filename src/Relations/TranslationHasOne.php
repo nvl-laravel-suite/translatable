@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
- * Preserves native related-translation behavior with canonical ownership constraints.
+ * Preserves native related-translation behavior with canonical owner constraints.
  *
  * @template TRelatedModel of Model
  * @template TDeclaringModel of Model

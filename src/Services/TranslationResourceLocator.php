@@ -7,23 +7,15 @@ namespace Nvl\Translatable\Services;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\MorphTo;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
-use Nvl\Support\Ownership\Contracts\OwnershipContext;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
-use Nvl\Support\Ownership\ValueObjects\OwnershipSnapshot;
 use Nvl\Translatable\Contracts\SelfTranslatableModel;
 use Nvl\Translatable\Contracts\TranslatableModel;
 use Nvl\Translatable\Contracts\TranslatableResourceModel;
+use Nvl\Translatable\Exceptions\TranslatableException;
 use Nvl\Translatable\Exceptions\TranslationResourceException;
 use Nvl\Translatable\RelatedTranslationDefinition;
 use Nvl\Translatable\Relations\TranslationResourceBuilder;
-use Nvl\Translatable\SelfTranslationDefinition;
 use Nvl\Translatable\TranslationDefinition;
 use Nvl\Translatable\TranslationResourceDefinition;
 use WeakMap;
@@ -35,15 +27,13 @@ use WeakMap;
  */
 final readonly class TranslationResourceLocator
 {
-    /** @var WeakMap<Model, array{context: OwnershipSnapshot, definition: TranslationDefinition, partitionKey: string}> */
+    /** @var WeakMap<Model, array{definition: TranslationDefinition, identityKey: string}> */
     private WeakMap $resolvedIdentities;
 
-    /** Resolve central queries and preloads through canonical ownership boundaries. */
+    /** Resolve central queries and preloads through canonical storage invariants. */
     public function __construct(
-        private TranslationOwnership $ownership,
+        private TranslationIdentityGuard $identityGuard,
         private RelatedTranslationStore $relatedTranslations,
-        private OwnershipContext $context,
-        private OwnershipResourceRegistry $ownershipResources,
     ) {
         $this->resolvedIdentities = new WeakMap;
     }
@@ -71,11 +61,10 @@ final readonly class TranslationResourceLocator
         $table = $model->getTable();
         $alias = 'translation_representatives';
         $query = $this->applyQueryScope($resource, $model->newQuery());
-        $partitionColumns = $this->ownership->declaredPartitionColumns($definition);
         $visibleRows = (clone $query)
             ->select(array_map(
                 static fn (string $column): string => "{$table}.{$column}",
-                [...$partitionColumns, $definition->groupKey, $definition->localeKey],
+                [$definition->groupKey, $definition->localeKey],
             ))
             ->reorder()
             ->toBase()
@@ -85,17 +74,10 @@ final readonly class TranslationResourceLocator
             static function (QueryBuilder $query) use (
                 $alias,
                 $definition,
-                $partitionColumns,
                 $table,
                 $visibleRows,
             ): void {
-                $query->selectRaw('1')->fromSub($visibleRows, $alias);
-
-                foreach ($partitionColumns as $column) {
-                    $query->whereColumn("{$alias}.{$column}", "{$table}.{$column}");
-                }
-
-                $query
+                $query->selectRaw('1')->fromSub($visibleRows, $alias)
                     ->whereColumn(
                         "{$alias}.{$definition->groupKey}",
                         "{$table}.{$definition->groupKey}",
@@ -210,7 +192,6 @@ final readonly class TranslationResourceLocator
         }
 
         $definition = $record->translationDefinition();
-        $partitionColumns = $this->ownership->declaredPartitionColumns($definition);
         $logicalColumn = $definition instanceof RelatedTranslationDefinition
             ? $definition->ownerKey
             : $definition->groupKey;
@@ -218,7 +199,6 @@ final readonly class TranslationResourceLocator
             $records,
             $record,
             $definition,
-            $partitionColumns,
             $logicalColumn,
         );
         $rowLogicalColumn = $definition instanceof RelatedTranslationDefinition
@@ -235,24 +215,21 @@ final readonly class TranslationResourceLocator
                 $definition,
             );
         } else {
-            $query = $this->ownership->query($record->newQuery()->useWritePdo(), $definition);
+            $query = $record->newQuery()->useWritePdo();
         }
-        $query->where(function (Builder $nested) use ($identities, $partitionColumns, $rowLogicalColumn): void {
+        $query->where(function (Builder $nested) use ($identities, $rowLogicalColumn): void {
             foreach ($identities as $identity) {
-                $nested->orWhere(function (Builder $branch) use ($identity, $partitionColumns, $rowLogicalColumn): void {
-                    foreach ($partitionColumns as $column) {
-                        $branch->where($column, $identity['values'][$column]);
-                    }
-                    $branch->where($rowLogicalColumn, $identity['values']['logical']);
+                $nested->orWhere(function (Builder $branch) use ($identity, $rowLogicalColumn): void {
+                    $branch->where($rowLogicalColumn, $identity['logical']);
                 });
             }
         })->orderBy($definition->localeKey);
-        $rowsByPartition = [];
+        $rowsByIdentity = [];
         foreach ($query->get() as $row) {
             foreach ($identities as $identity) {
-                if ($this->matchesIdentity($row, $rowLogicalColumn, $identity, $partitionColumns)) {
-                    $rowsByPartition[$identity['partitionKey']] ??= new Collection;
-                    $rowsByPartition[$identity['partitionKey']]->push($row);
+                if ($this->identityGuard->sameIdentity($row->getRawOriginal($rowLogicalColumn), $identity['logical'])) {
+                    $rowsByIdentity[$identity['identityKey']] ??= new Collection;
+                    $rowsByIdentity[$identity['identityKey']]->push($row);
                     break;
                 }
             }
@@ -261,31 +238,29 @@ final readonly class TranslationResourceLocator
         foreach ($identities as $identity) {
             $identity['model']->setRelation(
                 'translations',
-                $rowsByPartition[$identity['partitionKey']] ?? new Collection,
+                $rowsByIdentity[$identity['identityKey']] ?? new Collection,
             );
             $this->resolvedIdentities[$identity['model']] = [
-                'context' => $this->context->snapshot(),
                 'definition' => $definition,
-                'partitionKey' => $identity['partitionKey'],
+                'identityKey' => $identity['identityKey'],
             ];
         }
     }
 
-    /** Consume an admitted partition key only in the unchanged ownership context. */
-    public function consumeResolvedPartitionKey(Model $model, TranslationDefinition $definition): ?string
+    /** Consume a preloaded canonical identity key for version computation. */
+    public function consumeResolvedIdentityKey(Model $model, TranslationDefinition $definition): ?string
     {
         $resolved = $this->resolvedIdentities[$model] ?? null;
         unset($this->resolvedIdentities[$model]);
 
         return $resolved !== null
             && $resolved['definition'] == $definition
-            && $resolved['context'] === $this->context->snapshot()
-            ? $resolved['partitionKey']
+            ? $resolved['identityKey']
             : null;
     }
 
     /**
-     * Build a visible, ownership-scoped row query without representative reduction.
+     * Build a visible row query without representative reduction.
      *
      * @return Builder<Model>
      */
@@ -321,9 +296,7 @@ final readonly class TranslationResourceLocator
         Builder $query,
     ): Builder {
         $canonical = $resource->newModel();
-        $definition = $canonical->translationDefinition();
         $this->assertCanonicalStorage($resource, $query, $canonical);
-        $query = $this->ownership->query($query, $definition);
 
         if ($resource->queryScope !== null) {
             $query = ($resource->queryScope)($query);
@@ -337,11 +310,9 @@ final readonly class TranslationResourceLocator
             $query,
             $resource->key,
             $canonical,
-            $definition,
-            $this->ownership,
         );
 
-        return $this->ownership->query($guarded->useWritePdo(), $definition);
+        return $guarded->useWritePdo();
     }
 
     /** Determine whether two batch models use the same canonical storage. */
@@ -353,42 +324,15 @@ final readonly class TranslationResourceLocator
     }
 
     /**
-     * Match one fetched row to an admitted composite logical identity.
-     *
-     * @param  array{model: Model, canonical: Model, partitionKey: string, values: array<string, int|string|null>}  $identity
-     * @param  list<string>  $partitionColumns
-     */
-    private function matchesIdentity(
-        Model $row,
-        string $groupColumn,
-        array $identity,
-        array $partitionColumns,
-    ): bool {
-        if ($row->getRawOriginal($groupColumn) !== $identity['values']['logical']) {
-            return false;
-        }
-
-        foreach ($partitionColumns as $column) {
-            if ($row->getRawOriginal($column) !== $identity['values'][$column]) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Reload and admit every supplied owner through one canonical batch query.
+     * Reload and validate every supplied owner through one canonical batch query.
      *
      * @param  Collection<int, covariant Model>  $records
-     * @param  list<string>  $partitionColumns
-     * @return list<array{model: Model, canonical: Model, partitionKey: string, values: array<string, int|string|null>}>
+     * @return list<array{model: Model, canonical: Model, identityKey: string, logical: int|string}>
      */
     private function canonicalIdentities(
         Collection $records,
         Model&TranslatableResourceModel $record,
         TranslationDefinition $definition,
-        array $partitionColumns,
         string $logicalColumn,
     ): array {
         $keyName = $record->getKeyName();
@@ -399,7 +343,7 @@ final readonly class TranslationResourceLocator
                 || ! $this->compatible($record, $model)
                 || $model->translationDefinition() != $definition) {
                 throw TranslationResourceException::invalid(
-                    'Translation preload batches require one compatible model, connection, and ownership declaration.',
+                    'Translation preload batches require one compatible model, connection, and translation definition.',
                 );
             }
             $key = $model->getRawOriginal($keyName);
@@ -408,9 +352,9 @@ final readonly class TranslationResourceLocator
                     'Translation preload batches require persisted logical identities.',
                 );
             }
-            $encodedKey = $this->encodedIdentity($this->ownership->canonicalKey($key));
+            $encodedKey = $this->encodedIdentity($this->identityGuard->canonicalKey($key));
             if (isset($suppliedByKey[$encodedKey])) {
-                throw new OwnershipViolation('Translation preload batches cannot contain duplicate owners.');
+                throw new TranslatableException('Translation preload batches cannot contain duplicate owners.');
             }
             $suppliedByKey[$encodedKey] = $model;
             $keys[] = $key;
@@ -419,116 +363,57 @@ final readonly class TranslationResourceLocator
         if ($record instanceof SelfTranslatableModel) {
             $canonicalQuery->withoutGlobalScope(SoftDeletingScope::class);
         }
-        $canonicalRows = $this->ownership->query($canonicalQuery, $definition)
+        $canonicalRows = $canonicalQuery
             ->whereKey($keys)
             ->get();
         $canonicalByKey = [];
         foreach ($canonicalRows as $canonical) {
             $key = $canonical->getRawOriginal($keyName);
             if (! is_int($key) && ! is_string($key)) {
-                throw new OwnershipViolation('Canonical translation owners require persisted keys.');
+                throw new TranslatableException('Canonical translation owners require persisted keys.');
             }
-            $encodedKey = $this->encodedIdentity($this->ownership->canonicalKey($key));
+            $encodedKey = $this->encodedIdentity($this->identityGuard->canonicalKey($key));
             if (isset($canonicalByKey[$encodedKey])) {
-                throw new OwnershipViolation('Canonical translation owner identities must be unique.');
+                throw new TranslatableException('Canonical translation owner identities must be unique.');
             }
             $canonicalByKey[$encodedKey] = $canonical;
         }
         if (count($canonicalByKey) !== count($suppliedByKey)) {
-            throw new OwnershipViolation('A canonical translation owner is unavailable in the active context.');
+            throw new TranslatableException('A canonical translation owner is unavailable.');
         }
         $identities = [];
         $logicalIdentities = [];
-        $identityColumns = $this->identityColumns(
-            $record,
-            $definition,
-            $partitionColumns,
-            $logicalColumn,
-        );
-        $selfAttributes = $definition instanceof SelfTranslationDefinition
-            ? $this->ownership->batchSelfAttributes($definition)
-            : [];
+        $identityColumns = array_values(array_unique([$record->getKeyName(), $logicalColumn]));
         foreach ($suppliedByKey as $encodedKey => $model) {
             $canonical = $canonicalByKey[$encodedKey] ?? null;
             if (! $canonical instanceof Model) {
-                throw new OwnershipViolation('A canonical translation owner is unavailable in the active context.');
+                throw new TranslatableException('A canonical translation owner is unavailable.');
             }
             foreach ($identityColumns as $column) {
                 $value = $canonical->getRawOriginal($column);
-                if (! $this->ownership->sameIdentity($column, $value, $model->getRawOriginal($column))
-                    || ! $this->ownership->sameIdentity($column, $value, $model->getAttribute($column))) {
-                    throw new OwnershipViolation('The supplied translation owner identity is stale or forged.');
+                if (! $this->identityGuard->sameIdentity($value, $model->getRawOriginal($column))
+                    || ! $this->identityGuard->sameIdentity($value, $model->getAttribute($column))) {
+                    throw new TranslatableException('The supplied translation owner identity is stale or forged.');
                 }
             }
             $logical = $canonical->getRawOriginal($logicalColumn);
             if (! is_int($logical) && ! is_string($logical)) {
-                throw new OwnershipViolation('Canonical translation owners require logical identities.');
+                throw new TranslatableException('Canonical translation owners require logical identities.');
             }
-            $values = ['logical' => $logical];
-            foreach ($partitionColumns as $column) {
-                $value = $canonical->getRawOriginal($column);
-                if ($value !== null && ! is_int($value) && ! is_string($value)) {
-                    throw new OwnershipViolation('Canonical translation partitions require scalar identities.');
-                }
-                $values[$column] = $value;
-            }
-            $logicalKey = $this->encodedIdentity($values);
+            $logicalKey = $this->encodedIdentity($this->identityGuard->canonicalKey($logical));
             if (isset($logicalIdentities[$logicalKey])) {
-                throw new OwnershipViolation('Canonical translation logical identities must be unique.');
+                throw new TranslatableException('Canonical translation logical identities must be unique.');
             }
             $logicalIdentities[$logicalKey] = true;
-            $attributes = $definition instanceof SelfTranslationDefinition
-                ? $selfAttributes
-                : array_intersect_key($values, array_flip($partitionColumns));
-            $partitionKey = $this->ownership->partitionKeyFromAdmitted($canonical, $definition, $attributes);
             $identities[] = [
                 'model' => $model,
                 'canonical' => $canonical,
-                'partitionKey' => $partitionKey,
-                'values' => $values,
+                'identityKey' => $this->identityGuard->identityKey($canonical, $definition),
+                'logical' => $logical,
             ];
         }
 
         return $identities;
-    }
-
-    /**
-     * Return only canonical storage and ownership identity columns for one batch.
-     *
-     * @param  list<string>  $partitionColumns
-     * @return list<string>
-     */
-    private function identityColumns(
-        Model $model,
-        TranslationDefinition $definition,
-        array $partitionColumns,
-        string $logicalColumn,
-    ): array {
-        $columns = [$model->getKeyName(), ...$partitionColumns, $logicalColumn];
-        if ($definition->ownershipResource === null) {
-            return array_values(array_unique($columns));
-        }
-        $resource = $this->ownershipResources->get($definition->ownershipResource);
-        if ($resource->ownership->foreignKey !== null) {
-            $columns[] = $resource->ownership->foreignKey;
-        }
-        if ($resource->ownership->strategy === 'captured') {
-            $columns[] = 'owner_reference';
-        }
-        if ($resource->ownership->strategy !== 'inherited') {
-            return array_values(array_unique($columns));
-        }
-        $canonical = new $resource->model;
-        $relation = Relation::noConstraints(fn () => $canonical->{$resource->ownership->relation}());
-        if (! $relation instanceof BelongsTo) {
-            throw new OwnershipConfigurationInvalid('Translation inheritance requires a belongs-to parent.');
-        }
-        $columns[] = $relation->getForeignKeyName();
-        if ($relation instanceof MorphTo) {
-            $columns[] = $relation->getMorphType();
-        }
-
-        return array_values(array_unique($columns));
     }
 
     /** Encode scalar and composite identities without string coercion collisions. */

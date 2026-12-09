@@ -7,11 +7,9 @@ namespace Nvl\Translatable\Relations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Nvl\Translatable\Exceptions\TranslationResourceException;
-use Nvl\Translatable\Services\TranslationOwnership;
-use Nvl\Translatable\TranslationDefinition;
 
 /**
- * Applies central-resource ownership after every ordinary scope and deferred query callback.
+ * Enforces canonical storage invariants after every ordinary scope and deferred query callback.
  *
  * @internal
  *
@@ -21,16 +19,12 @@ use Nvl\Translatable\TranslationDefinition;
  */
 final class TranslationResourceBuilder extends Builder
 {
-    private ?TranslationOwnership $translationOwnership = null;
-
-    private ?TranslationDefinition $translationDefinition = null;
-
     private ?Model $canonicalModel = null;
 
     private string $resourceKey = '';
 
     /**
-     * Preserve a fully materialized central query while installing its final boundary.
+     * Preserve a fully materialized central query while installing its final storage guard.
      *
      * @param  Builder<TModel>  $query
      */
@@ -53,20 +47,16 @@ final class TranslationResourceBuilder extends Builder
         Builder $query,
         string $resourceKey,
         Model $canonicalModel,
-        TranslationDefinition $definition,
-        TranslationOwnership $ownership,
     ): self {
         $builder = new self($query);
         $builder->resourceKey = $resourceKey;
         $builder->canonicalModel = $canonicalModel;
-        $builder->translationDefinition = $definition;
-        $builder->translationOwnership = $ownership;
 
         return $builder;
     }
 
     /**
-     * Materialize late scopes and callbacks before applying the final ownership predicate.
+     * Materialize late scopes and callbacks before verifying canonical storage.
      *
      * @return self<TModel>
      */
@@ -78,13 +68,6 @@ final class TranslationResourceBuilder extends Builder
         }
         $builder->getQuery()->applyBeforeQueryCallbacks();
         $builder->assertCanonicalStorage();
-
-        if (! $builder->translationOwnership instanceof TranslationOwnership
-            || ! $builder->translationDefinition instanceof TranslationDefinition) {
-            throw TranslationResourceException::invalid('Translation resource ownership is not configured.');
-        }
-
-        $builder->translationOwnership->query($builder, $builder->translationDefinition);
 
         return $builder;
     }
