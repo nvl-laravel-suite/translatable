@@ -1,8 +1,8 @@
 # NVL Translatable
 
-Typed locale storage for Laravel 13 Eloquent models. The package supports a related translation table and grouped rows in the model's own table. It requires PHP 8.4 and nvl/core 7.x. nvl/ownership 7.x is optional for applications that declare protected resources.
+Typed locale storage for Laravel 13 Eloquent models. The package supports a related translation table and grouped rows in the model's own table. It requires PHP 8.4 and `nvl/core:^8.0`.
 
-Registered resource reads use the writer connection for visibility, canonical owner admission and translation preloads. A lagging read replica cannot expose a resource whose visibility has been revoked on the writer.
+Registered resource reads use the writer connection for visibility and translation preloads. A lagging read replica cannot expose a resource whose visibility has been revoked on the writer.
 Eloquent actors are reloaded from their class-defined canonical storage before resource-level and host translation policies inspect them. Dirty keys, altered storage, detached actors and unavailable rows reject; caller attributes and loaded relations do not carry policy privileges. Non-Eloquent Authenticatable providers retain their own freshness and identity contracts, while the host policy still decides access. Explicit system actors remain subject to that policy.
 
 
@@ -44,19 +44,19 @@ A grouped-row model implements SelfTranslatableModel and uses SelfTranslatable:
         }
     }
 
-Give related rows a foreign key and unique (foreign key, locale) index. Give grouped rows a stable group key, locale column, and unique logical group/locale index. When Ownership protects a resource, use its declared scope columns and adoption requirements too. getAllTranslations(), getAvailableLocales(), translated(), resolveTranslation(), and the model's locale/query scopes are available for reads. Attribute casts can stage fields for a host's authorized persistence workflow; they do not grant translation-management authority.
+Give related rows a foreign key and unique (foreign key, locale) index. Give grouped rows a stable group key, locale column, and unique logical group/locale index. `getAllTranslations()`, `getAvailableLocales()`, `translated()`, `resolveTranslation()`, and the model's locale/query scopes are available for reads. Attribute casts can stage fields for a host's authorized persistence workflow; they do not grant translation-management authority.
 
-For a collection projection, use `RelatedTranslationStore::rowsForOwners($owners)` with a list of at most 1,000 related-table owner models. It loads missing relations in concrete storage groups and returns native translation collections in input order. Canonical owner identity, every loaded child, actual connection and current Ownership admission are validated together. Already loaded unowned batches use two fresh metadata probes per storage group for either one or 25 owners. Individual loaded model reads use one fresh probe instead of three; they deliberately recheck admission on every access. No authorization or schema result is cached across operations, so later adoption and scope changes still deny retained models.
+For a collection projection, use `RelatedTranslationStore::rowsForOwners($owners)` with a list of at most 1,000 related-table owner models. It loads missing relations in concrete storage groups and returns native translation collections in input order. Canonical owner identity, every loaded child and actual connection are validated together. No authorization or schema result is cached across operations.
 
 Use `Article::query()->withJoinedTranslation('bg')` to filter or sort by an exact related locale. The left join exposes `nvl_translation.<field>` and retains the owner selection and identity. Explicitly add projections with aliases when the result needs translated SQL columns. Supply a distinct second argument to join another locale. Owners without that locale remain visible. If a legacy table contains duplicates, the join selects the lowest translation primary key and Doctor can report incompatible storage.
 
 `whereTranslated('title', 'contains', $search, 'bg')` uses Core's text matcher for a literal substring. Use `not contains` for its complement among non-null values in the selected locale. Resource search also uses the shared matcher.
 
-A host can bind its existing related table through `RelatedTranslationDefinition` using its translation model, owner key, foreign key and locale key. Run Doctor against the populated source and check locale uniqueness and ownership before switching application reads. For a soft-deleting locale table, the default `RelatedTranslationDeletedRowPolicy::Restore` policy restores and reuses a single matching soft-deleted row under the owner lock so deleting a locale does not permanently block recreating it later. Set `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::Reject` when a soft-deleted row must continue refusing writes to that owner and locale. Both policies are checked under the owner lock inside the required source-connection transaction, so they hold even on a table without a unique index. Several active rows for one owner and locale are always rejected; under these two policies, several deleted rows are rejected too. A table that deliberately keeps deleted locale rows as history, with a unique index limited to active rows (`WHERE deleted_at IS NULL`), sets `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::KeepHistory` to add a fresh active row next to them. Doctor requires that active-only index for KeepHistory and fails while a complete owner+locale index remains, because it would block the new rows.
+A host can bind its existing related table through `RelatedTranslationDefinition` using its translation model, owner key, foreign key and locale key. Run Doctor against the populated source and check locale uniqueness before switching application reads. For a soft-deleting locale table, the default `RelatedTranslationDeletedRowPolicy::Restore` policy restores and reuses a single matching soft-deleted row under the owner lock so deleting a locale does not permanently block recreating it later. Set `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::Reject` when a soft-deleted row must continue refusing writes to that owner and locale. Both policies are checked under the owner lock inside the required source-connection transaction, so they hold even on a table without a unique index. Several active rows for one owner and locale are always rejected; under these two policies, several deleted rows are rejected too. A table that deliberately keeps deleted locale rows as history, with a unique index limited to active rows (`WHERE deleted_at IS NULL`), sets `deletedRowPolicy: RelatedTranslationDeletedRowPolicy::KeepHistory` to add a fresh active row next to them. Doctor requires that active-only index for KeepHistory and fails while a complete owner+locale index remains, because it would block the new rows.
 
-Still add a complete owner and locale unique index in a host migration. Use the definition's partition and foreign-key columns, and leave out `owner_scope_key` for unowned storage:
+Still add a complete owner and locale unique index in a host migration:
 
-    $table->unique(['owner_scope_key', 'article_id', 'locale'], 'article_translation_identity_unique');
+    $table->unique(['article_id', 'locale'], 'article_translation_identity_unique');
 
 Do not add `deleted_at` to the index: a soft-deleted row must keep reserving its owner and locale. Clean up existing duplicates before adding it.
 
@@ -74,9 +74,7 @@ Register each concrete model under a resource key. The provider can read nvl-tra
         displayColumns: ['slug'],
     );
 
-Bind Nvl\Translatable\Contracts\TranslationResourceAuthorizer for Report, List, View, Synchronize, and Delete decisions. Its allows() method receives the actual Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor, ability, resource, and optional record. The default authorizer denies access. Persist ordinary actors before mutation; authorize background system actors explicitly in the host. Do not derive system authority from client input.
-
-When native Ownership is installed, register the exact owner and translation resources with OwnershipResourceRegistry, adopt their storage, and enter work through Ownership's runner or verified public site. Translatable checks that active scope, source connection, parent relation, store generation, and resource query scope on reads and writes. Without Ownership installed, unowned resources work through Core's inert ownership contracts. A missing required owner scope denies access.
+Bind Nvl\Translatable\Contracts\TranslationResourceAuthorizer for Report, List, View, Synchronize, and Delete decisions. Its allows() method receives the actual Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor, ability, resource, and optional record. The default authorizer denies access. Persist ordinary actors before mutation; authorize background system actors explicitly in the host. Do not derive system authority from client input. Enforce record-level ownership in `TranslationResourceAuthorizer` (and Core's optional `SoftOwnership` helper where needed).
 
 ## Read a revision and mutate
 
@@ -117,7 +115,7 @@ While `TranslationWriter::sync()` and `TranslationWriter::deleteLocale()` open a
         $store->delete($owner, $definition, 'en-GB');
     });
 
-Calling a direct store mutation outside an active transaction on `$owner->getConnection()` fails closed with `Nvl\Support\Ownership\Exceptions\OwnershipViolation` (`Translation writes require their actual source transaction.`). Direct `upsert()`, `delete()`, and `deleteExcept()` normalize and validate every locale against the model definition and reject unsupported or malformed locales; `upsert()` also accepts only declared translated fields.
+Calling a direct store mutation outside an active transaction on `$owner->getConnection()` fails closed with `Nvl\Translatable\Exceptions\TranslatableException` (`Translation writes require their actual source transaction.`). Direct `upsert()`, `delete()`, and `deleteExcept()` normalize and validate every locale against the model definition and reject unsupported or malformed locales; `upsert()` also accepts only declared translated fields.
 
 ## Catalog reads
 
@@ -144,10 +142,10 @@ Bind `Nvl\Translatable\Contracts\ContentLocalePreferenceResolver` to supply a st
 
 ## Locale and diagnostics
 
-ContentLocale is scoped to request/job context. Explicit locale arguments override it. Fallback returns the configured candidate when a locale or value is missing; callers can inspect TranslationResolution to distinguish missing, null, and fallback. Native Ownership context restoration also restores the content locale.
+ContentLocale is scoped to request/job context. Explicit locale arguments override it. Fallback returns the configured candidate when a locale or value is missing; callers can inspect TranslationResolution to distinguish missing, null, and fallback.
 
-Run `php artisan nvl:translatable:doctor --strict` to inspect registered resources and schema. Use `php artisan nvl:translatable:gather --json` for a command-line catalog. `nvl:translatable:gather` executes as `SystemActor::Background` and enforces authorization: because the default `TranslationResourceAuthorizer` denies all operations, the host must bind `TranslationResourceAuthorizer` (or configure a per-resource `authorization` callback) permitting `SystemActor::Background` for `TranslationResourceAbility::Report` (summaries) and `TranslationResourceAbility::List` (resource records) before running the command. The package tests cover related and grouped storage, revisions, fallback, native owner isolation, adoption, queue restoration, and malformed envelopes.
+Run `php artisan nvl:translatable:doctor --strict` to inspect registered resources and schema. Use `php artisan nvl:translatable:gather --json` for a command-line catalog. `nvl:translatable:gather` executes as `SystemActor::Background` and enforces authorization: because the default `TranslationResourceAuthorizer` denies all operations, the host must bind `TranslationResourceAuthorizer` (or configure a per-resource `authorization` callback) permitting `SystemActor::Background` for `TranslationResourceAbility::Report` (summaries) and `TranslationResourceAbility::List` (resource records) before running the command.
 
-See [UPGRADING.md](UPGRADING.md) for the 7.x contract change and [SECURITY.md](SECURITY.md) for admission requirements.
+See [UPGRADING.md](UPGRADING.md) for the 8.x contract changes and [SECURITY.md](SECURITY.md) for authorization requirements.
 
 Shared [service contracts, model extensions and composition](https://github.com/nvl-laravel-suite/laravel-suite/blob/main/docs/consumer-api.md) apply alongside the package-specific rules above.

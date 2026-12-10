@@ -1,8 +1,15 @@
-# Upgrading to the native Light contract
+# Upgrading NVL Translatable
 
-Translatable 7.x targets PHP 8.4, Laravel 13, and nvl/core 7.x. Its development suite uses Testbench 11. The optional nvl/ownership 7.x integration replaces the deprecated Tenancy bridge. Upgrade the selected dependency closure together.
+## 8.0.0
 
-Registered resource reads, canonical owner admission and translation preloads use the writer connection to enforce current visibility when read replicas lag. Existing storage strategies, scopes and bounded batch loading remain in place; this requires no schema migration.
+Translatable 8.x targets PHP 8.4, Laravel 13, and `nvl/core:^8.0`. Its development suite uses Testbench 11. Upgrade the selected dependency closure together to `^8.0`.
+
+- `nvl/ownership` integration has been removed; enforce record-level authorization in `TranslationResourceAuthorizer` (and Core's optional `SoftOwnership` helper where needed).
+- Direct `RelatedTranslationStore` and `SelfTranslationStore` mutations outside an active source transaction now throw `TranslatableException`.
+
+## Historical 7.x notes
+
+Registered resource reads and translation preloads use the writer connection to enforce current visibility when read replicas lag. Existing storage strategies, scopes and bounded batch loading remain in place; this requires no schema migration.
 
 ## Host mutation workflow
 
@@ -24,7 +31,7 @@ TranslationResourceGatherer::summaries(), gather(), and find() take an Authentic
 
 Ordinary filtered summary resources now aggregate their logical total and all declared locale counts in one writer-side data query. Owner admission, related translation policies, self-row visibility, soft deletion and exact locale matching remain in the SQL predicates; schema and authority checks remain fresh. Scopes using grouping, HAVING, distinct, limits, offsets or locks keep the prior per-locale count behavior to preserve their existing aggregate semantics. Result shapes and unavailable/metadata-only behavior are unchanged. Doctor and locale-registry diagnostics now name the canonical `nvl-translatable.*` option keys.
 
-A resource may be registered by host configuration or TranslationResourceRegistry::register(). Native Ownership applications must register exact protected owner and translation models with OwnershipResourceRegistry, run adoption, and enter an admitted owner or central scope. The old LegacyTranslationOwnership and Tenancy provider path is retired. Keep existing tenant-named columns if they are declared and adopted through native Ownership; do not infer authority from their names.
+A resource may be registered by host configuration or TranslationResourceRegistry::register(). The old LegacyTranslationOwnership and Tenancy provider path is retired. Do not infer authority from tenant-named column names; enforce record access in `TranslationResourceAuthorizer`.
 
 ## Storage and release checks
 

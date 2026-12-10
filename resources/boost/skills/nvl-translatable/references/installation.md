@@ -1,9 +1,9 @@
 # Install and publish: nvl/translatable
 
-Targets PHP 8.4+ and Laravel 13. Install the selected NVL dependency closure on compatible 7.x versions.
+Targets PHP 8.4+ and Laravel 13. Install the selected NVL dependency closure on compatible 8.x versions.
 
 ```sh
-composer require nvl/translatable:^7.0
+composer require nvl/translatable:^8.0
 ```
 
 ## Provider discovery

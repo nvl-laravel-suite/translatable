@@ -604,6 +604,7 @@ final readonly class TranslationDoctor
         [$namespace, $table] = $schema->parseSchemaAndTable($table);
         $connection = $schema->getConnection();
         $physicalTable = $connection->getTablePrefix().$table;
+        $normalizedIndex = mb_strtolower($index);
 
         if ($connection->getDriverName() === 'pgsql') {
             return $connection->scalar(
@@ -612,7 +613,7 @@ final readonly class TranslationDoctor
                 .' where t.relname = ? and n.nspname = coalesce(?, current_schema()) and lower(x.relname) = ?'
                 .' having count(*) = 1 and bool_and(i.indisunique and i.indisvalid and i.indisready and i.indexprs is null'
                 ." and pg_get_expr(i.indpred, i.indrelid) = '(' || quote_ident(?) || ' IS NULL)')",
-                [$physicalTable, $namespace, $index, $deletedAt],
+                [$physicalTable, $namespace, $normalizedIndex, $deletedAt],
                 false,
             ) !== null;
         }
@@ -625,7 +626,7 @@ final readonly class TranslationDoctor
             ." on m.type = 'index' and lower(m.name) = lower(l.name)"
             .' where lower(l.name) = ? and l.partial = 1'
             .' and not exists (select 1 from pragma_index_info(l.name, ?) where cid < 0)',
-            [$physicalTable, $namespace, $index, $namespace],
+            [$physicalTable, $namespace, $normalizedIndex, $namespace],
             false,
         );
         if (! is_string($definition) || preg_match('/\swhere\s(.+)$/is', $definition, $matches) !== 1) {
@@ -657,12 +658,13 @@ final readonly class TranslationDoctor
         [$namespace, $table] = $schema->parseSchemaAndTable($table);
         $connection = $schema->getConnection();
         $physicalTable = $connection->getTablePrefix().$table;
+        $normalizedIndex = mb_strtolower($index);
 
         return match ($connection->getDriverName()) {
             'sqlite' => $connection->scalar(
                 'select 1 from pragma_index_list(?, ?) where lower(name) = ? and partial = 0'
                 .' and not exists (select 1 from pragma_index_info(name, ?) where cid < 0)',
-                [$physicalTable, $namespace ?? 'main', $index, $namespace ?? 'main'],
+                [$physicalTable, $namespace ?? 'main', $normalizedIndex, $namespace ?? 'main'],
                 false,
             ) !== null,
             'pgsql' => $connection->scalar(
@@ -672,10 +674,10 @@ final readonly class TranslationDoctor
                 .' having count(*) = 1 and bool_and(i.indisunique and i.indisready'
                 .($requireValid ? ' and i.indisvalid' : '')
                 .' and i.indpred is null and i.indexprs is null)',
-                [$physicalTable, $namespace, $index],
+                [$physicalTable, $namespace, $normalizedIndex],
                 false,
             ) !== null,
-            default => false,
+            default => true,
         };
     }
 

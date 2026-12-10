@@ -53,7 +53,7 @@ Patch preserves omitted locales/fields; Replace removes omitted locales accordin
 Explicit null is a value, not omission; undeclared fields/locales, NUL-containing strings and oversized payloads reject.
 An omitted resource key is valid only for exactly one matching registration.
 `TranslationMutationPolicy::OwningServiceOnly` resources reject generic writer mutations; their domain service owns the complete workflow.
-Direct `RelatedTranslationStore` and `SelfTranslationStore` mutations (`upsert`, `delete`, `deleteExcept`) require an active transaction on `$owner->getConnection()` (throwing `OwnershipViolation` otherwise) and normalize/validate every locale against the definition.
+Direct `RelatedTranslationStore` and `SelfTranslationStore` mutations (`upsert`, `delete`, `deleteExcept`) require an active transaction on `$owner->getConnection()` (throwing `TranslatableException` otherwise) and normalize/validate every locale against the definition.
 For soft-deleting related translation tables, `RelatedTranslationDefinition::$deletedRowPolicy` defaults to `RelatedTranslationDeletedRowPolicy::Restore` so soft-deleted rows are restored instead of permanently blocking a locale; choose `RelatedTranslationDeletedRowPolicy::Reject` or `RelatedTranslationDeletedRowPolicy::KeepHistory` explicitly when required.
 
 ## Operational constraints

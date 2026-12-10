@@ -10,7 +10,7 @@ The authoritative machine-readable schema is [event-catalog.json](../resources/e
 
 Every event carries bounded resource and operation facts. `actorType` and `actorId` identify the admitted actor for attribution: an Eloquent actor uses its morph type and persisted scalar authentication ID; another authenticated actor uses its class and scalar authentication ID; `SystemActor::Background` uses `SystemActor::class` and `Background`. These fields do not grant authority to a listener. Events never serialize the actor model or translated field content. Queued listeners must apply their own ownership and authorization checks before reading current storage.
 
-The writer's returned version hashes describe the current translation rows and owner partition. Event `schemaVersion` is independent of those hashes. The owned mutation events capture an `OwnershipJobEnvelope` for queued handling.
+The writer's returned version hashes describe the current translation rows. Event `schemaVersion` is independent of those hashes.
 
 ## Canonical events
 
@@ -28,4 +28,4 @@ The writer's returned version hashes describe the current translation rows and o
 
 ## Listener checks
 
-Use the canonical event class for Laravel listeners and fakes. The ownership envelope restores the captured scope for queued mutation-event listeners, while the scalar actor facts remain attribution only. A listener that queries protected rows must use the host's native Ownership admission and resource authorization. The source connection's commit controls when a writer fact becomes visible to listeners.
+Use the canonical event class for Laravel listeners and fakes. The scalar actor facts remain attribution only; a listener that queries protected rows must apply its own host resource authorization. The source connection's commit controls when a writer fact becomes visible to listeners.

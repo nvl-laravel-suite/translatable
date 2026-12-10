@@ -6,7 +6,9 @@ if (! in_array(dirname(__DIR__).'/Pest.php', get_included_files(), true)) {
     uses('Nvl\\Translatable\\Tests\\TestCase');
 }
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -243,4 +245,32 @@ it('defaults related translation definitions to Restore so soft-deleted locales 
         ->and(SoftDeletingRelatedTranslation::query()->where('locale', 'bg')->sole()->getKey())
         ->toBe($initialBulgarian->getKey())
         ->and(SoftDeletingRelatedTranslation::withTrashed()->count())->toBe(2);
+});
+
+it('matches mixed-case unique and active-only index names and defaults complete-index checks to true on other drivers', function (): void {
+    config()->set('nvl-translatable.test_deleted_row_policy', 'restore');
+    DB::statement('CREATE UNIQUE INDEX "History_Complete_Mixed" ON related_identity_translations (related_identity_owner_id, locale)');
+    app(TranslationResourceRegistry::class)->register('tests.mixed', SoftDeletingRelatedOwner::class, 'Mixed-case index models');
+
+    expect(implode("\n", app(TranslationDoctor::class)->inspect()->errors))
+        ->not->toContain('Resource [tests.mixed]');
+
+    DB::statement('DROP INDEX "History_Complete_Mixed"');
+    config()->set('nvl-translatable.test_deleted_row_policy', 'keep_history');
+    DB::statement('CREATE UNIQUE INDEX "History_Active_Mixed" ON related_identity_translations (related_identity_owner_id, locale) WHERE deleted_at IS NULL');
+
+    expect(implode("\n", app(TranslationDoctor::class)->inspect()->errors))
+        ->not->toContain('Resource [tests.mixed]');
+
+    $connection = Mockery::mock(Connection::class);
+    $connection->shouldReceive('getTablePrefix')->andReturn('');
+    $connection->shouldReceive('getDriverName')->andReturn('mysql');
+    $schema = Mockery::mock(Builder::class);
+    $schema->shouldReceive('parseSchemaAndTable')->with('related_identity_translations')->andReturn([null, 'related_identity_translations']);
+    $schema->shouldReceive('getConnection')->andReturn($connection);
+
+    $doctor = app(TranslationDoctor::class);
+    $method = new ReflectionMethod($doctor, 'isCompleteIndex');
+
+    expect($method->invoke($doctor, $schema, 'related_identity_translations', 'History_Complete_Mixed'))->toBeTrue();
 });
