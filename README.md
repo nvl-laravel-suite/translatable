@@ -44,7 +44,7 @@ A grouped-row model implements SelfTranslatableModel and uses SelfTranslatable:
         }
     }
 
-Give related rows a foreign key and unique (foreign key, locale) index. Give grouped rows a stable group key, locale column, and unique logical group/locale index. `getAllTranslations()`, `getAvailableLocales()`, `translated()`, `resolveTranslation()`, and the model's locale/query scopes are available for reads. Attribute casts can stage fields for a host's authorized persistence workflow; they do not grant translation-management authority.
+Give related rows a foreign key and unique (foreign key, locale) index. Give grouped rows a stable group key, locale column, and unique logical group/locale index. `getAllTranslations()`, `getAvailableLocales()`, `translated()`, `resolveTranslation()`, and the model's locale/query scopes are available for reads. Omit `fallbackLocales` (`null`) to inherit `Locales::fallbacks()` and `Locales::default()`, or pass an explicit `fallbackLocales` list (including `[]` or a narrowed locale like `['bg']`) to restrict fallbacks strictly to those locales without appending global defaults. Attribute casts can stage fields for a host's authorized persistence workflow; they do not grant translation-management authority.
 
 For a collection projection, use `RelatedTranslationStore::rowsForOwners($owners)` with a list of at most 1,000 related-table owner models. It loads missing relations in concrete storage groups and returns native translation collections in input order. Canonical owner identity, every loaded child and actual connection are validated together. No authorization or schema result is cached across operations.
 

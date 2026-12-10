@@ -605,6 +605,86 @@ test('configured fallback locales must be supported by the model catalog', funct
         ->toThrow(TranslatableException::class, 'locale [fr] is not supported');
 });
 
+test('explicit model fallbackLocales are not overridden by global fallbacks or default locale', function (): void {
+    config()->set('nvl-core.locales.supported', ['en', 'bg']);
+    config()->set('nvl-core.locales.default', 'en');
+    config()->set('nvl-core.locales.fallbacks', ['en']);
+    config()->set('nvl-translatable.locales', ['en', 'bg']);
+
+    $narrowed = new RelatedTranslationDefinition(
+        translationModel: TestTranslatableModelTranslation::class,
+        fields: ['name', 'description'],
+        foreignKey: 'test_translatable_model_id',
+        locales: ['bg', 'en'],
+        fallbackLocales: ['bg'],
+        fallbackOnNull: false,
+        cacheResolvedValues: true,
+    );
+
+    $empty = new RelatedTranslationDefinition(
+        translationModel: TestTranslatableModelTranslation::class,
+        fields: ['name'],
+        locales: ['bg', 'en'],
+        fallbackLocales: [],
+    );
+
+    $inherited = new RelatedTranslationDefinition(
+        translationModel: TestTranslatableModelTranslation::class,
+        fields: ['name'],
+        locales: ['bg', 'en'],
+    );
+
+    $selfNarrowed = new SelfTranslationDefinition(
+        groupKey: 'entry_key',
+        fields: ['name'],
+        locales: ['bg', 'en'],
+        fallbackLocales: ['bg'],
+    );
+
+    expect($narrowed->configuredFallbackLocales())->toBe(['bg'])
+        ->and($narrowed->localeChain('bg'))->toBe(['bg'])
+        ->and($empty->configuredFallbackLocales())->toBe([])
+        ->and($empty->localeChain('bg'))->toBe(['bg'])
+        ->and($inherited->configuredFallbackLocales())->toBe(['en'])
+        ->and($inherited->localeChain('bg'))->toBe(['bg', 'en'])
+        ->and($selfNarrowed->configuredFallbackLocales())->toBe(['bg'])
+        ->and($selfNarrowed->localeChain('bg'))->toBe(['bg']);
+
+    $model = new class extends TestTranslatableModel
+    {
+        protected $table = 'test_translatable_models';
+
+        public function getMorphClass(): string
+        {
+            return TestTranslatableModel::class;
+        }
+
+        protected function defineTranslations(): RelatedTranslationDefinition
+        {
+            return new RelatedTranslationDefinition(
+                translationModel: TestTranslatableModelTranslation::class,
+                fields: ['name', 'description'],
+                foreignKey: 'test_translatable_model_id',
+                locales: ['bg', 'en'],
+                fallbackLocales: ['bg'],
+                fallbackOnNull: false,
+                cacheResolvedValues: true,
+            );
+        }
+    };
+    $model->save();
+    $model->translations()->create([
+        'locale' => 'en',
+        'name' => 'English Only',
+        'description' => 'English Description',
+    ]);
+    $fresh = $model->newQuery()->with('translations')->findOrFail($model->getKey());
+
+    expect($fresh->translated('name', 'en'))->toBe('English Only')
+        ->and($fresh->translated('name', 'bg'))->toBeNull()
+        ->and($fresh->resolveTranslation('name', 'bg')->resolvedLocale)->toBeNull();
+});
+
 test('typed declarations reject structural collisions and malformed configuration', function (): void {
     expect(fn () => new RelatedTranslationDefinition(
         translationModel: TestTranslatableModelTranslation::class,

@@ -359,12 +359,12 @@ public static function unknown(string $key, array $registered): self
 
 ```text
 final readonly class Nvl\Translatable\RelatedTranslationDefinition extends Nvl\Translatable\TranslationDefinition
-public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Restore, bool $cacheResolvedValues=false): mixed
+public function __construct(string $translationModel, array $fields, ?string $foreignKey=null, string $ownerKey="id", string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, ?array $fallbackLocales=null, ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct, Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy=\Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy::Restore, bool $cacheResolvedValues=false): mixed
 @param class-string<Model> $translationModel
 resolved @param class-string<Illuminate\Database\Eloquent\Model> $translationModel
 @param list<string> $fields
 @param (list<string> | null) $locales
-@param list<string> $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public function assertLocale(string $locale): string
 @throws InvalidLocaleException
 resolved @throws Nvl\Translatable\Exceptions\InvalidLocaleException
@@ -385,8 +385,8 @@ public function supportedLocales(): array
 @return list<string>
 public readonly bool $cacheResolvedValues
 public readonly Nvl\Translatable\Enums\RelatedTranslationDeletedRowPolicy $deletedRowPolicy
-public readonly array $fallbackLocales
-@param list<string> $fallbackLocales
+public readonly ?array $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public readonly ?bool $fallbackOnNull
 public readonly ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy
 public readonly array $fields
@@ -498,11 +498,11 @@ resolved @method static Illuminate\Database\Eloquent\Builder<Nvl\Translatable\Se
 
 ```text
 final readonly class Nvl\Translatable\SelfTranslationDefinition extends Nvl\Translatable\TranslationDefinition
-public function __construct(string $groupKey, array $fields, array $sharedFields=[], string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, bool $allowDeletingLastTranslation=false, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
+public function __construct(string $groupKey, array $fields, array $sharedFields=[], string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, ?array $fallbackLocales=null, ?bool $fallbackOnNull=null, bool $allowDeletingLastTranslation=false, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
 @param list<string> $fields
 @param list<string> $sharedFields
 @param (list<string> | null) $locales
-@param list<string> $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public function assertLocale(string $locale): string
 @throws InvalidLocaleException
 resolved @throws Nvl\Translatable\Exceptions\InvalidLocaleException
@@ -521,8 +521,8 @@ public function storage(): Nvl\Translatable\Enums\TranslationStorageStrategy
 public function supportedLocales(): array
 @return list<string>
 public readonly bool $allowDeletingLastTranslation
-public readonly array $fallbackLocales
-@param list<string> $fallbackLocales
+public readonly ?array $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public readonly ?bool $fallbackOnNull
 public readonly ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy
 public readonly array $fields
@@ -800,10 +800,10 @@ resolved @property-read Illuminate\Database\Eloquent\Collection<int, Illuminate\
 
 ```text
 abstract readonly class Nvl\Translatable\TranslationDefinition
-public function __construct(array $fields, string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, array $fallbackLocales=[], ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
+public function __construct(array $fields, string $localeKey="locale", ?array $locales=null, ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy=null, ?array $fallbackLocales=null, ?bool $fallbackOnNull=null, Nvl\Translatable\Enums\TranslationMutationPolicy $mutationPolicy=\Nvl\Translatable\Enums\TranslationMutationPolicy::Direct): mixed
 @param list<string> $fields
 @param (list<string> | null) $locales
-@param list<string> $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public function assertLocale(string $locale): string
 @throws InvalidLocaleException
 resolved @throws Nvl\Translatable\Exceptions\InvalidLocaleException
@@ -820,8 +820,8 @@ public function shouldFallbackOnNull(): bool
 public abstract function storage(): Nvl\Translatable\Enums\TranslationStorageStrategy
 public function supportedLocales(): array
 @return list<string>
-public readonly array $fallbackLocales
-@param list<string> $fallbackLocales
+public readonly ?array $fallbackLocales
+@param (list<string> | null) $fallbackLocales
 public readonly ?bool $fallbackOnNull
 public readonly ?Nvl\Translatable\Enums\TranslationFallbackPolicy $fallbackPolicy
 public readonly array $fields

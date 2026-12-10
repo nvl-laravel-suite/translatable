@@ -27,14 +27,14 @@ abstract readonly class TranslationDefinition
      *
      * @param  list<string>  $fields
      * @param  list<string>|null  $locales
-     * @param  list<string>  $fallbackLocales
+     * @param  list<string>|null  $fallbackLocales
      */
     public function __construct(
         public array $fields,
         public string $localeKey = 'locale',
         public ?array $locales = null,
         public ?TranslationFallbackPolicy $fallbackPolicy = null,
-        public array $fallbackLocales = [],
+        public ?array $fallbackLocales = null,
         public ?bool $fallbackOnNull = null,
         public TranslationMutationPolicy $mutationPolicy = TranslationMutationPolicy::Direct,
     ) {
@@ -51,7 +51,7 @@ abstract readonly class TranslationDefinition
         }
 
         $this->normalizeLocales($this->locales ?? []);
-        $this->normalizeLocales($this->fallbackLocales);
+        $this->normalizeLocales($this->fallbackLocales ?? []);
     }
 
     /**
@@ -161,7 +161,10 @@ abstract readonly class TranslationDefinition
     }
 
     /**
-     * Return the normalized model and global fallback locales.
+     * Return the normalized fallback locales for this model.
+     *
+     * When `fallbackLocales` is explicitly declared (including `[]`), only those locales are used;
+     * when omitted (`null`), global `Locales::fallbacks()` and `Locales::default()` are inherited.
      *
      * @return list<string>
      */
@@ -171,10 +174,16 @@ abstract readonly class TranslationDefinition
             return [];
         }
 
-        $candidates = $this->fallbackLocales;
+        if ($this->fallbackLocales === null) {
+            return $this->normalizeSupportedCandidates([
+                ...Locales::fallbacks(),
+                Locales::default(),
+            ]);
+        }
+
         $fallbacks = [];
 
-        foreach ($candidates as $candidate) {
+        foreach ($this->fallbackLocales as $candidate) {
             $normalized = $this->assertLocale($candidate);
 
             if (! in_array($normalized, $fallbacks, true)) {
@@ -182,11 +191,7 @@ abstract readonly class TranslationDefinition
             }
         }
 
-        return $this->normalizeSupportedCandidates([
-            ...$fallbacks,
-            ...Locales::fallbacks(),
-            Locales::default(),
-        ]);
+        return $this->normalizeSupportedCandidates($fallbacks);
     }
 
     /**

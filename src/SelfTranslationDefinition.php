@@ -23,7 +23,7 @@ final readonly class SelfTranslationDefinition extends TranslationDefinition
      * @param  list<string>  $fields
      * @param  list<string>  $sharedFields
      * @param  list<string>|null  $locales
-     * @param  list<string>  $fallbackLocales
+     * @param  list<string>|null  $fallbackLocales
      */
     public function __construct(
         public string $groupKey,
@@ -32,7 +32,7 @@ final readonly class SelfTranslationDefinition extends TranslationDefinition
         string $localeKey = 'locale',
         ?array $locales = null,
         ?TranslationFallbackPolicy $fallbackPolicy = null,
-        array $fallbackLocales = [],
+        ?array $fallbackLocales = null,
         ?bool $fallbackOnNull = null,
         public bool $allowDeletingLastTranslation = false,
         TranslationMutationPolicy $mutationPolicy = TranslationMutationPolicy::Direct,
