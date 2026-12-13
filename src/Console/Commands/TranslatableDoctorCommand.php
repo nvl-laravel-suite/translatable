@@ -14,7 +14,8 @@ final class TranslatableDoctorCommand extends Command
 {
     protected $signature = 'nvl:translatable:doctor
         {--strict : Treat warnings as failures}
-        {--format=text : Output format: text or json}';
+        {--format=text : Output format: text or json}
+        {--json : Shorthand for --format=json}';
 
     protected $description = 'Validate translatable configuration, model declarations, and database invariants';
 
@@ -23,7 +24,7 @@ final class TranslatableDoctorCommand extends Command
      */
     public function handle(TranslationDoctor $doctor): int
     {
-        $format = $this->option('format');
+        $format = (bool) $this->option('json') ? 'json' : $this->option('format');
 
         if (! is_string($format) || ! in_array($format, ['text', 'json'], true)) {
             $this->error('Invalid --format option. Allowed values: text, json.');
